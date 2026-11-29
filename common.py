@@ -1197,6 +1197,7 @@ def recover_to_main_interface(max_tries=8):
     tpl_promo = get_template_path("dianfengliansai.png")
     tpl_trigger_event = get_template_path("chufashijian.png")
     tpl_xuyuan_tuichu = get_template_path("xuyuantuichu.png")
+    tpl_zhandou_jieduan = get_template_path("chakanzhandoujieguo.png")
     # 退出按钮尝试顺序：先关弹窗（空白关闭 / 退出礼包 / 许愿活动「退出」/ exitck），再返回上一层
     # 2026-11-23 实机：家园「许愿」活动页盖住主界面且没有任何 exit/exitck 模板，
     # 旧列表全落空后 20 秒判「没有可用的退出入口」，连续 3 项被跳过并触发熔断。
@@ -1218,6 +1219,15 @@ def recover_to_main_interface(max_tries=8):
                 if find_center_silent(tpl_trigger_event, 0.8) is None:
                     log("已离开「触发事件」选择页。")
                     break
+            continue
+        # 公会争霸「战斗阶段」通报弹窗：本轮全部战斗结束，整屏被压暗，只有一个
+        # 「查看战斗结果」按钮，没有 exit / exitck / 点击空白处关闭。2026-11-29 实机：
+        # 它盖住主界面后，翻翻乐 / 推图 / 家园愿望单 / 幻灵推图 / 循环推图 5 项全部
+        # 「未能回到主界面」连败。点按钮进结果页，由后续轮次继续退出。
+        pos_zhandou = find_center_silent(tpl_zhandou_jieduan, 0.8)
+        if pos_zhandou:
+            log("检测到「战斗阶段」通报弹窗，点击「查看战斗结果」离开。")
+            click_position(pos_zhandou, wait=2.0, twice=False)
             continue
         # 2026-11-06 失败现场：活动介绍页盖住主界面时模板全被遮挡，逐层退出点不到任何按钮。
         # 该页无关闭按钮，先试「点卡片外空白关闭」；仍在则点「进入巅峰联赛」进活动页，
