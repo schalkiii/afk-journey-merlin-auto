@@ -49,6 +49,13 @@ tpl_jiesuan = get_template_path("pujingjieshu.png")
 tpl_exitck = get_template_path("exitck.png")
 tpl_meirijiesuan = get_template_path("dianfengmeirijiesuan.png")
 tpl_catalog_title = get_template_path("wanfamulubiaoti.png")
+# 「上阵人数不满，确认直接开始战斗吗？」确认框（迷梦之域用的是同一个弹窗）：
+# 2026-11-14 实机采集 shangzhenbuman.png（弹窗上 1.000 / 其它界面最高 0.257）。
+# 2026-11-29 用户在巅峰竞技场现场确认：不点绿✓战斗永远不开始，整场空等 567 秒后
+# 被判「完成 0 场」。按钮偏移按 11-14 现场图实测：文案中心 → ✗(40,144) / ✓(140,144)。
+tpl_partial_team = get_template_path("shangzhenbuman.png")
+PARTIAL_TEAM_CANCEL_OFFSET = (40, 144)
+PARTIAL_TEAM_CONFIRM_OFFSET = (140, 144)
 
 # 「每日结算」大弹窗的关闭点：弹窗覆盖全屏且在左上方留有空白，实测点这里只关弹窗、
 # 不会碰到任何按钮（遮罩下的绿色长条在 y≈846，距离足够远）。
@@ -178,6 +185,27 @@ def _enter_dianfeng():
     return True
 
 
+def _confirm_partial_team_dialog(attempts=2, timeout=2.0):
+    """「上阵人数不满，确认直接开始战斗吗？」→ 点绿✓直接开战。
+
+    2026-11-29 用户在实机现场确认：这个弹窗不点就永远停在阵容页，战斗不会开始，
+    整个巅峰竞技场空等到超时、记成「完成 0 场」。返回是否检测并处理了该弹窗。
+    """
+    pos = find_center_silent(tpl_partial_team, 0.8, timeout=timeout)
+    if pos is None:
+        return False
+    confirm_pos = (pos[0] + PARTIAL_TEAM_CONFIRM_OFFSET[0],
+                   pos[1] + PARTIAL_TEAM_CONFIRM_OFFSET[1])
+    for attempt in range(1, attempts + 1):
+        click_position(confirm_pos, wait=1.2, twice=False)
+        if find_center_silent(tpl_partial_team, 0.8, timeout=1.5) is None:
+            log("已确认「上阵人数不满」弹窗，直接开战。")
+            return True
+        log(f"「上阵人数不满」弹窗仍在，补点确认（第 {attempt}/{attempts} 次）。")
+    log("「上阵人数不满」弹窗点不掉，本场放弃。")
+    return False
+
+
 def _select_opponent_and_lineup():
     """选择对手 → 三队确认 → 战斗。返回是否成功开战。
 
@@ -221,6 +249,8 @@ def _select_opponent_and_lineup():
         hit_tpl, hit_pos = hit
         click_position(hit_pos, wait=1.5, twice=False)
         if hit_tpl == tpl_zhandou:
+            # 上阵人数不满时点「战斗」会弹确认框：不点✓战斗不会开始
+            _confirm_partial_team_dialog()
             return True
         time.sleep(0.8)
     log("三队确认后仍未出现「战斗」按钮，结束。")
@@ -234,6 +264,10 @@ def _recover_during_battle(phase, retry_template, retry_pos=None):
     跳过阶段是 tiaoguo，开战阶段是 zhandou。它还可见就说明战斗没按预期推进，
     补点一次比继续空等有用。`retry_pos` 给定时优先用原位置（跳过按钮实测固定）。
     """
+    # 2026-11-29 实机：上阵人数不满的确认框会把整场卡在阵容页（战斗永远不会开始），
+    # 每轮先花 0 秒代价看一眼，命中就点绿✓。
+    if _confirm_partial_team_dialog(attempts=1, timeout=0):
+        return True
     pos = find_center_silent(retry_template, 0.8, timeout=0)
     if pos:
         log(f"{phase}：操作按钮仍可见，补点一次")

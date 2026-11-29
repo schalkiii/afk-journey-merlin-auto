@@ -414,7 +414,6 @@ SCREENSHOT_RETRY_INTERVAL = 2.0  # 秒
 # 「未识别到 xxx」。这里把最近几帧画面留在环形缓冲里，失败时一次性落盘。
 # 缓冲里存的是 numpy 数组引用（不复制大图），只保留最后 DEBUG_FRAME_RING 帧。
 DEBUG_CAPTURE_ENABLED = True
-DEBUG_CAPTURE_KEEP = 5     # 只保留最近 N 个失败现场目录
 DEBUG_FRAME_RING = 5       # 环形缓冲保留的帧数
 _frame_ring = deque(maxlen=DEBUG_FRAME_RING)
 _frame_ring_lock = threading.Lock()
@@ -518,20 +517,35 @@ def _write_jpeg(path, image):
     return True
 
 
+def _failure_task_name(dir_name):
+    """从 `<YYYYMMDD-HHMMSS>_<任务名>` 取出任务名（没有下划线时按整名处理）。"""
+    return dir_name.split("_", 1)[1] if "_" in dir_name else dir_name
+
+
 def _prune_failure_dirs(failures_dir):
-    """只保留最近 DEBUG_CAPTURE_KEEP 个现场目录；目录名以时间戳开头，按名排序即按时间。"""
+    """每个任务只保留最新一份现场（2026-11-29 用户要求）。
+
+    旧策略只保留最近 5 个目录：2026-11-29 早上连败 6 项，巅峰竞技场那份（唯一能说明
+    「结算页之后落在哪个界面」的证据）被后 5 份挤掉，想修都没得看。改为按任务名分组、
+    各组只留最新一份——20 项全失败也不会互相挤掉，占用上限≈任务数。
+    """
     try:
-        entries = [
-            os.path.join(failures_dir, name)
-            for name in os.listdir(failures_dir)
+        names = [
+            name for name in os.listdir(failures_dir)
             if os.path.isdir(os.path.join(failures_dir, name))
         ]
     except OSError:
         return
-    entries.sort()
-    for stale in entries[:-DEBUG_CAPTURE_KEEP]:
-        with contextlib.suppress(OSError):
-            shutil.rmtree(stale)
+    latest = {}
+    for name in names:
+        task = _failure_task_name(name)
+        # 目录名以时间戳开头，按名比较即按时间取最新
+        if name > latest.get(task, ""):
+            latest[task] = name
+    for name in names:
+        if latest.get(_failure_task_name(name)) != name:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(os.path.join(failures_dir, name))
 
 
 def capture_failure_context(task_name, reason, extra=None):
@@ -540,7 +554,7 @@ def capture_failure_context(task_name, reason, extra=None):
     目录为 debug/failures/<YYYYMMDD-HHMMSS>_<任务名>/（debug/ 已被 .gitignore 忽略）。
     写入 frame_00.jpg…（JPEG 质量 80，避免 5 张全屏 PNG 占几百 MB）、client.jpg
     （按游戏客户区裁剪的最后一帧）与 meta.txt（时间 / 任务 / 原因 / 客户区 / 附加信息 / 帧时间戳）。
-    只保留最近 DEBUG_CAPTURE_KEEP 个现场。任何写入失败都只记日志、绝不上抛：
+    每个任务只保留最新一份现场（见 `_prune_failure_dirs`）。任何写入失败都只记日志、绝不上抛：
     留存现场是排查辅助，不能反过来把任务本身搞崩。
     """
     if not DEBUG_CAPTURE_ENABLED:

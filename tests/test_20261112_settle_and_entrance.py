@@ -82,7 +82,6 @@ def test_settle_gives_up_after_stall_limit(monkeypatch):
 def test_settle_dismisses_known_popup_instead_of_waiting(monkeypatch):
     """命中「点击空白处关闭」时必须关弹窗，而不是当成无进展。"""
     dismissed = []
-    rounds = {"n": 0}
 
     monkeypatch.setattr(df, "log", lambda *_a, **_k: None)
     monkeypatch.setattr(df, "check_stop", lambda: None)
@@ -90,11 +89,15 @@ def test_settle_dismisses_known_popup_instead_of_waiting(monkeypatch):
     monkeypatch.setattr(df, "dismiss_popup_away_from", lambda: dismissed.append(1))
     monkeypatch.setattr(df, "is_loading_screen", lambda: False)
 
+    popup_hits = {"n": 0}
+
     def fake_find(template_path, *_a, **_k):
-        rounds["n"] += 1
-        if rounds["n"] >= 3:
-            return None
-        return (1129, 902) if "dianjikongbaichuguanbi" in template_path else None
+        # 只对「点击空白处关闭」命中，且前两次可见、之后消失（模拟关掉弹窗）；
+        # 不能按全局调用次数计数——补救流程里每轮还会额外查别的模板
+        if "dianjikongbaichuguanbi" in str(template_path):
+            popup_hits["n"] += 1
+            return (1129, 902) if popup_hits["n"] <= 2 else None
+        return None
 
     monkeypatch.setattr(df, "find_center_silent", fake_find)
     monkeypatch.setattr(df, "capture_failure_context", lambda *a, **_k: None)

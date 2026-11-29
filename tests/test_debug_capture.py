@@ -56,21 +56,27 @@ def test_capture_writes_frames_client_and_meta(capture_env):
     assert "附加 A" in meta
 
 
-def test_capture_keeps_only_latest_five_failure_dirs(capture_env):
+def test_capture_keeps_latest_dir_per_task(capture_env):
+    """每个任务只留最新一份现场：同一任务的多份旧现场要被清掉，别的任务互不影响。
+
+    2026-11-29 早上连败 6 项，旧策略「只留最近 5 份」把巅峰竞技场那份挤掉了，
+    想修都没证据。改成按任务各留一份后，20 项全失败也不会互相挤掉。
+    """
     failures_dir = capture_env / "debug" / "failures"
     failures_dir.mkdir(parents=True)
-    # 造 7 个更早的现场目录；再加本次现场后应只保留最新 5 个
-    for index in range(7):
-        (failures_dir / f"20200101-00000{index}_旧_{index}").mkdir()
+    for index in range(3):
+        (failures_dir / f"20200101-00000{index}_迷梦之域").mkdir()
+    for index in range(2):
+        (failures_dir / f"20200102-00000{index}_推图").mkdir()
 
     _push_frames(1)
-    dest = common.capture_failure_context("测试任务", "任务失败或超时")
+    dest = common.capture_failure_context("迷梦之域", "任务失败或超时")
 
     remaining = sorted(path.name for path in failures_dir.iterdir() if path.is_dir())
-    assert len(remaining) == 5
-    assert os.path.basename(dest) in remaining, "最新现场不能被裁掉"
-    for stale in range(3):
-        assert not (failures_dir / f"20200101-00000{stale}_旧_{stale}").exists()
+    dream_dirs = [name for name in remaining if name.endswith("_迷梦之域")]
+    assert dream_dirs == [os.path.basename(dest)], "同一任务只该留最新一份"
+    assert "20200102-000001_推图" in remaining, "其它任务只清自己的旧份"
+    assert "20200102-000000_推图" not in remaining
 
 
 def test_capture_does_nothing_when_disabled(capture_env, monkeypatch):
