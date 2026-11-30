@@ -80,14 +80,12 @@ def test_friend_reports_false_when_gift_unfinished(monkeypatch):
 def test_fanfanle_retries_task_entry():
     """翻翻乐进面板前必须确认任务面板打开（源码级，避免每次 import GUI 依赖）。
 
-    2026-11-26 起重试口径升级：不再只补点「任务」，而是每轮先看「任务」在不在、
-    不在就先点「菜单」重新打开（菜单项动画期间点击会把菜单一起点关）。
+    2026-11-30 起改为复用红点领取的共享入口：菜单 → 任务 失败时它会改用主界面
+    左下角「目标」直达入口，而旧的自维护版本在「菜单」暂时不可见时直接判失败。
     """
     text = _read_source("fanfanle.py")
-    assert "from hongbaolingqu import _panel_open" in text
-    assert "def _open_task_panel(" in text
+    assert "from hongbaolingqu import _open_task_panel" in text
     assert "_open_task_panel(" in text.split("def _enter_fanfanle")[1]
-    assert 'wait_and_click(tpl_menu, "菜单"' in text
 
 
 def test_pata_scrolls_one_step_at_a_time():

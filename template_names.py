@@ -134,6 +134,7 @@ TEMPLATE_CN = {
     'shalou5': '沙漏·已付费1次',
     'shalou6': '沙漏·已付费2次',
     'shangzhenbuman': '上阵人数不满',
+    'shijie': '世界',
     'shouhuojiangli': '收获奖励',
     'shoutongjiangli': '首通奖励',
     'shiyong': '使用',

@@ -1151,6 +1151,14 @@ def dismiss_popup():
     return True
 
 
+# 主界面判据的两级阈值（2026-11-30）：底部「玩法目录」模板取自主界面，真按钮匹配
+# ≥0.95；家园视图把该按钮换成「玩点目录」，实测 0.887（字形相近、图标同源），
+# 只靠默认 0.8 阈值会把家园当成主界面。
+MAIN_VIEW_WANFAMULU_STRICT = 0.95
+# 家园视图右下角的「世界」切换按钮（主界面没有），配合上面的严格阈值区分两者。
+HOME_VIEW_SHIJIE_THRESHOLD = 0.90
+
+
 def at_main_interface(threshold=0.8):
     """主界面判据：底部「玩法目录」可见，**且没有任何返回箭头**。
 
@@ -1158,14 +1166,26 @@ def at_main_interface(threshold=0.8):
     2026-11-04 实测——任务停在英雄厅堂时 `recover_to_main_interface()` 判定
     「已在主界面」直接返回，随后按 HUD 坐标点击的赛季手册 / 月桂之旅 / 当前进度
     三个入口全部落空。主界面本身不显示返回箭头，用它把子页区分出来。
+
+    2026-11-30 实机：家园视图底部是「玩点目录」，与「玩法目录」模板相似度 0.887
+    （≥0.8）且没有返回箭头，主界面判据被骗成 True——红点领取收尾静默返回、翻翻乐
+    从家园开局失败。家园右下角有「世界」切换按钮（主界面没有），主界面真按钮匹配
+    ≥0.95，两者一起用即可区分家园与主界面。
     """
-    if not find_center_silent(get_template_path("wanfamulu.png"), threshold,
+    tpl_wanfamulu = get_template_path("wanfamulu.png")
+    if not find_center_silent(tpl_wanfamulu, threshold,
                               client_region=BOTTOM_BAR_CLIENT_REGION):
         return False
     for back_template in ("exitck.png", "fanhui.png"):
         if find_center_silent(get_template_path(back_template), threshold):
             return False
-    return True
+    is_home_view = (
+        find_center_silent(get_template_path("shijie.png"), HOME_VIEW_SHIJIE_THRESHOLD,
+                           client_region=BOTTOM_BAR_CLIENT_REGION)
+        and not find_center_silent(tpl_wanfamulu, MAIN_VIEW_WANFAMULU_STRICT,
+                                   client_region=BOTTOM_BAR_CLIENT_REGION)
+    )
+    return not is_home_view
 
 
 # 「巅峰联赛」活动介绍页遮挡主界面时的兜底点位（客户区相对坐标）。
@@ -1212,6 +1232,7 @@ def recover_to_main_interface(max_tries=8):
     tpl_trigger_event = get_template_path("chufashijian.png")
     tpl_xuyuan_tuichu = get_template_path("xuyuantuichu.png")
     tpl_zhandou_jieduan = get_template_path("chakanzhandoujieguo.png")
+    tpl_shijie = get_template_path("shijie.png")
     # 退出按钮尝试顺序：先关弹窗（空白关闭 / 退出礼包 / 许愿活动「退出」/ exitck），再返回上一层
     # 2026-11-23 实机：家园「许愿」活动页盖住主界面且没有任何 exit/exitck 模板，
     # 旧列表全落空后 20 秒判「没有可用的退出入口」，连续 3 项被跳过并触发熔断。
@@ -1242,6 +1263,14 @@ def recover_to_main_interface(max_tries=8):
         if pos_zhandou:
             log("检测到「战斗阶段」通报弹窗，点击「查看战斗结果」离开。")
             click_position(pos_zhandou, wait=2.0, twice=False)
+            continue
+        # 家园视图（底部是「玩点目录」）：没有任何 exit / exitck / fanhui 返回箭头，
+        # 只能点右下角「世界」切回世界地图。2026-11-30 实机：主界面判据被家园骗过，
+        # 红点领取收尾静默返回后翻翻乐从家园开局，「菜单 → 任务」永远打不开任务面板。
+        pos_shijie = find_center_silent(tpl_shijie, HOME_VIEW_SHIJIE_THRESHOLD)
+        if pos_shijie:
+            log("检测到家园视图，点击「世界」切回世界地图。")
+            click_position(pos_shijie, wait=3.0, twice=False)
             continue
         # 2026-11-06 失败现场：活动介绍页盖住主界面时模板全被遮挡，逐层退出点不到任何按钮。
         # 该页无关闭按钮，先试「点卡片外空白关闭」；仍在则点「进入巅峰联赛」进活动页，

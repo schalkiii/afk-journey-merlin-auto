@@ -75,6 +75,12 @@ MODE_CONFIG = {
     },
 }
 
+# 推图页面（挂机关卡页）的锚点：挑战 / 仅挑战 / 幻灵挑战任一可见即视为已进入。
+# 进模式、以及「退回玩法目录后重进」都用这一组判据，避免各写一份。
+PUSH_PAGE_ANCHORS = [
+    (tpl_tiaozhan, 0.8), (tpl_tiaozhanonly, 0.8), (tpl_huanlingcha, 0.8),
+]
+
 # 一场战斗最长等待多久（秒）
 MAX_BATTLE_TIME = 180
 
@@ -738,6 +744,23 @@ class PushFlow:
             print(f"{action_name} 后未确认目标状态。")
         return hit
 
+    def _reopen_push_page(self):
+        """退回玩法目录时重新进「挂机关卡」。
+
+        2026-11-27 / 2026-11-30 两次实机：返回键连点会把界面一路退回玩法目录
+        （一次是首通奖励的排名面板关闭动画，一次是「已达成玩家」遮挡面板），
+        随后「挑战」再也找不到，推图整项判失败。这里从玩法目录重进一次再试。
+        """
+        if not open_wanfamulu(threshold=0.7, timeout=5):
+            return False
+        if not self._wait_after_action([(tpl_advance, 0.8)], "wanfamulu(重进)",
+                                       timeout=6.0):
+            return False
+        if not wait_and_click(tpl_advance, "advance(a_重进)", 0.8, timeout=5.0):
+            return False
+        return bool(self._wait_for_any_state(PUSH_PAGE_ANCHORS, timeout=8.0,
+                                             allow_occluder=False))
+
     def _enter_mode_and_confirm(self, retries=2):
         """点击模式入口并确认进入备战界面；首次点击可能被激活窗口/加载动画吞掉，重试一次。
 
@@ -747,6 +770,10 @@ class PushFlow:
             entry_path = self._wait_for_entry(timeout=10.0 if attempt == 1 else 5.0)
             if not entry_path:
                 names = " / ".join(self.entry_templates)
+                # 入口找不到时先确认是不是退过头停在了玩法目录（见 _reopen_push_page）
+                if attempt == 1 and self._reopen_push_page():
+                    print("已从玩法目录重新进入「挂机关卡」，重试模式入口。")
+                    continue
                 print(f"未检测到 {names}，无法进入模式")
                 return None
             action_name = f"{os.path.basename(entry_path)}({attempt})"
@@ -812,16 +839,13 @@ class PushFlow:
         # 点完「挂机关卡」卡片必须确认真的切页了：首次点击可能被窗口激活吞掉。
         # 2026-11-19 实机：advance 命中却仍停在玩法目录，后面在错页面找入口白等 10 秒、
         # 点奖杯也落空，整项 39.7 秒被判失败（失败现场就是玩法目录卡片）。
-        push_page_anchors = [
-            (tpl_tiaozhan, 0.8), (tpl_tiaozhanonly, 0.8), (tpl_huanlingcha, 0.8),
-        ]
-        if not self._wait_for_any_state(push_page_anchors, timeout=6.0,
+        if not self._wait_for_any_state(PUSH_PAGE_ANCHORS, timeout=6.0,
                                         allow_occluder=False):
             print("advance(a) 后未确认进入挂机关卡页，补点一次。")
             if not wait_and_click(tpl_advance, "advance(a_retry)", 0.8, timeout=3.0):
                 print("补点时已找不到挂机关卡卡片，推图结束。")
                 return self._done(False)
-            if not self._wait_for_any_state(push_page_anchors, timeout=8.0,
+            if not self._wait_for_any_state(PUSH_PAGE_ANCHORS, timeout=8.0,
                                             allow_occluder=False):
                 print("仍未进入挂机关卡页，推图结束。")
                 return self._done(False)

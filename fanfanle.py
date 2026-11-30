@@ -25,11 +25,8 @@ from common import (
     recover_to_main_interface,
     region_changed_since,
     screenshot_bgr,
-    wait_and_click,
 )
 
-tpl_menu = get_template_path("caidan.png")
-tpl_task_tab = get_template_path("renwu.png")
 tpl_fanfanle_tab = get_template_path("fanfanle.png")
 tpl_fanfanle_tab_selected = get_template_path("fanfanle2.png")
 tpl_add_progress = get_template_path("zengjiajindu.png")
@@ -96,32 +93,13 @@ def _handle_trigger_event():
     return True
 
 
-def _open_task_panel(attempts=2):
-    """主界面 → 菜单 → 任务，并用底部页签栏确认任务面板真的打开。
-
-    2026-11-26 实机：菜单项刚出现在 0.1 秒（面板还在动画）时就点「任务」，点击落到了
-    菜单遮罩上，把菜单一起关掉——随后补点「任务」自然一直找不到（失败现场停在主界面），
-    整项 15 秒判失败。所以每一轮都从「菜单」重新开始：菜单没开就先点菜单入口，
-    再点「任务」，再确认面板；两轮都不成就按失败返回。
-    """
-    from hongbaolingqu import _panel_open
-
-    for attempt in range(1, attempts + 1):
-        menu_closed = find_center_silent(tpl_task_tab, 0.8, timeout=0.5) is None
-        if menu_closed and not wait_and_click(tpl_menu, "菜单", 0.8, timeout=5.0):
-            log("未找到主界面「菜单」入口。")
-            return False
-        if not wait_and_click(tpl_task_tab, "任务", 0.8, timeout=5.0):
-            log("菜单里没有「任务」入口，重新打开菜单再试。")
-            continue
-        if _panel_open():
-            return True
-        log(f"第 {attempt} 次点「任务」后未确认任务面板打开，重新打开菜单再试。")
-    return False
-
-
 def _enter_fanfanle():
-    """主界面 → 菜单 → 任务 → 翻翻乐页签，并用「点击增加进度」按钮确认进来了。"""
+    """主界面 → 任务面板 → 翻翻乐页签，并用「点击增加进度」按钮确认进来了。"""
+    # 任务面板的入口逻辑与红点领取共用：菜单 → 任务 失败时它会改用主界面左下角
+    # 「目标」直达入口（2026-11-30 实机：翻翻乐自带的「菜单 → 任务」重试在菜单按钮
+    # 暂时不可见时直接判失败，而同一时刻红点领取用「目标」入口进得好好的）。
+    from hongbaolingqu import _open_task_panel
+
     if not _open_task_panel():
         log("没能打开任务面板，判定没进入翻翻乐。")
         recover_to_main_interface()

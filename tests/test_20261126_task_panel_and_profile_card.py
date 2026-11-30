@@ -16,58 +16,52 @@ import fanfanle as ff
 import hongbaolingqu
 import mimengzhiyu as mm
 
-# ===== 1. 翻翻乐：菜单被点关后要重新打开 =====
+# ===== 1. 任务面板入口：翻翻乐改用共享实现（带「目标」直达兜底） =====
 
-def _stub_enter(monkeypatch, panel_open_rounds):
-    """跑 `_enter_fanfanle`：菜单每次都处于关闭态，第 N 轮起任务面板才算打开。"""
-    menu_clicks = []
-    recovered = {"count": 0}
-    monkeypatch.setattr(ff.time, "sleep", lambda _seconds: None)
+def test_task_panel_falls_back_to_hud_entry_when_menu_path_fails(monkeypatch):
+    """菜单路径失败时必须改走主界面左下角「目标」直达入口。
 
-    def fake_wait_click(template_path, name, threshold=0.8, timeout=None, **kwargs):
-        if template_path == ff.tpl_menu:
-            menu_clicks.append(name)
-        return True
-
-    monkeypatch.setattr(ff, "wait_and_click", fake_wait_click)
-    # 菜单没开（任务项找不到），页签与按钮都能找到
+    2026-11-30 实机：菜单按钮暂时不可见时，翻翻乐自带的重试直接判失败，
+    而同一时刻红点领取用「目标」入口进得好好的。
+    """
+    monkeypatch.setattr(hongbaolingqu, "_open_task_panel_via_menu", lambda: False)
+    called = {"hud": 0}
     monkeypatch.setattr(
-        ff, "find_center_silent",
-        lambda template_path, *args, **kwargs: (
-            (300, 300)
-            if template_path in (ff.tpl_fanfanle_tab_selected, ff.tpl_fanfanle_tab,
-                                 ff.tpl_add_progress)
-            else None
-        ),
+        hongbaolingqu, "_open_task_panel_via_hud",
+        lambda: called.__setitem__("hud", called["hud"] + 1) or True,
     )
-    monkeypatch.setattr(ff, "click_position", lambda pos, **kwargs: None)
+
+    assert hongbaolingqu._open_task_panel() is True
+    assert called["hud"] == 1
+
+
+def test_task_panel_prefers_menu_path(monkeypatch):
+    """菜单路径成功时不要多走一次「目标」入口。"""
+    called = {"hud": 0}
+    monkeypatch.setattr(hongbaolingqu, "_open_task_panel_via_menu", lambda: True)
+    monkeypatch.setattr(
+        hongbaolingqu, "_open_task_panel_via_hud",
+        lambda: called.__setitem__("hud", called["hud"] + 1) or True,
+    )
+
+    assert hongbaolingqu._open_task_panel() is True
+    assert called["hud"] == 0
+
+
+def test_fanfanle_delegates_to_shared_task_panel_opener(monkeypatch):
+    """翻翻乐不再自维护一套「菜单 → 任务」：用共享入口才有「目标」兜底。"""
+    calls = {"open": 0}
+    recovered = {"count": 0}
+    monkeypatch.setattr(
+        hongbaolingqu, "_open_task_panel",
+        lambda: calls.__setitem__("open", calls["open"] + 1) or False,
+    )
+    monkeypatch.setattr(ff, "log", lambda message: None)
     monkeypatch.setattr(ff, "recover_to_main_interface",
                         lambda: recovered.__setitem__("count", recovered["count"] + 1))
 
-    rounds = {"n": 0}
-
-    def fake_panel_open():
-        rounds["n"] += 1
-        return rounds["n"] >= panel_open_rounds
-
-    monkeypatch.setattr(hongbaolingqu, "_panel_open", fake_panel_open)
-    return menu_clicks, recovered
-
-
-def test_reopens_menu_after_task_click_closed_it(monkeypatch):
-    """第一次点「任务」把菜单一起关掉，第二轮必须重新点「菜单」再点「任务」。"""
-    menu_clicks, _recovered = _stub_enter(monkeypatch, panel_open_rounds=2)
-
-    assert ff._enter_fanfanle() is True
-    assert len(menu_clicks) == 2
-
-
-def test_gives_up_after_two_menu_rounds(monkeypatch):
-    """两轮都打不开任务面板才判失败，并回退主界面。"""
-    menu_clicks, recovered = _stub_enter(monkeypatch, panel_open_rounds=99)
-
     assert ff._enter_fanfanle() is False
-    assert len(menu_clicks) == 2
+    assert calls["open"] == 1
     assert recovered["count"] == 1
 
 
