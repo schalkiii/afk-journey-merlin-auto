@@ -288,10 +288,12 @@ def handle_battle():
     """
     # 先检查是否存在 tiaoguozhandou（预跳过）
     pos_tiaoguozhandou = find_center_silent(tpl_tiaoguozhandou, threshold=0.8)
+    entered_battle = False
     if pos_tiaoguozhandou:
         print("【迷梦之域】检测到 tiaoguozhandou（跳过战斗），优先点击。")
         send_coord(pos_tiaoguozhandou[0], pos_tiaoguozhandou[1])
         random_sleep()
+        entered_battle = True
     else:
         # 检查是否存在 zhandou
         pos_zhandou = find_center_silent(tpl_zhandou, threshold=0.8)
@@ -302,14 +304,36 @@ def handle_battle():
             # 开战后轮询：若出现 tiaoguozhandou 则点击快进跳过（解决首次无预跳过的问题）
             for _ in range(15):
                 if find_center_silent(tpl_pujingjieshu, 0.8):
+                    entered_battle = True
                     break
                 pos_mid = find_center_silent(tpl_tiaoguozhandou, 0.8)
                 if pos_mid:
                     print("【迷梦之域】战斗中检测到 tiaoguozhandou，点击快进跳过。")
                     send_coord(pos_mid[0], pos_mid[1])
                     random_sleep()
+                    entered_battle = True
+                    break
+                if find_center_silent(tpl_zhandou, 0.8) is None:
+                    entered_battle = True   # 准备页已离开：战斗已开始（或正在加载）
                     break
                 time.sleep(1.0)
+            if not entered_battle:
+                # 2026-12-01 实机：点「战斗」后 145 秒仍停在准备页，白等 120 秒判失败。
+                # 首次点击常被窗口激活吞掉，补点一次并再确认；两次都没离开准备页才认输。
+                pos_retry = find_center_silent(tpl_zhandou, 0.8)
+                if pos_retry:
+                    print("【迷梦之域】点战斗后仍停在准备页，补点一次。")
+                    send_coord(pos_retry[0], pos_retry[1])
+                    random_sleep()
+                    for _ in range(10):
+                        if (find_center_silent(tpl_zhandou, 0.8) is None
+                                or find_center_silent(tpl_tiaoguozhandou, 0.8) is not None):
+                            entered_battle = True
+                            break
+                        time.sleep(1.0)
+            if not entered_battle:
+                print("【迷梦之域】两次点击「战斗」后仍未离开准备页，本场放弃。")
+                return False
         else:
             print("【迷梦之域】未检测到 zhandou 或 tiaoguozhandou，处理战斗界面失败。")
             return False
@@ -339,6 +363,14 @@ def handle_battle():
         if (find_center_silent(tpl_tiaozhan, 0.8)
                 and find_center_silent(tpl_zhandou, 0.8) is None
                 and find_center_silent(tpl_tiaoguozhandou, 0.8) is None):
+            ended = True
+            break
+        # 已确认进过战斗、又回到准备页（战斗按钮可见而挑战不可见）= 本场已结束。
+        # 2026-12-01 实机：打完或中途失败会直接回准备页，上面的「挑战可见」判据认不出，
+        # 白等 120 秒判失败（失败现场就停在准备页）。只有确认进过战斗才启用，避免把
+        # 「点击被吞、一直停在准备页」误当成打完。
+        if entered_battle and (find_center_silent(tpl_zhandou, 0.8)
+                               and find_center_silent(tpl_tiaozhan, 0.8) is None):
             ended = True
             break
         time.sleep(1.0)

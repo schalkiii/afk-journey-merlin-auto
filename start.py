@@ -15,10 +15,12 @@
 import time
 
 from common import (
+    at_home_view,
     at_main_interface,
     click_position,
     get_template_path,
     log,
+    recover_to_main_interface,
     wait_and_click,
     wait_for_game_ready,
     wait_until_loaded,
@@ -102,6 +104,13 @@ def _wait_for_start(start_path, yuekajiangli_path, libao_path, timeout=START_WAI
             return True
         if at_main_interface():
             log("已在主界面，无需点 start")
+            return True
+        # 2026-12-01 实机：冷启动登录后直接落在家园视图，旧实现只认开始界面/主界面，
+        # 白等满 180 秒判登录失败（后续任务虽然能跑，但已先记一次 ✘）。家园说明已经
+        # 越过开始界面，切回世界地图即可，不必再等 start。
+        if at_home_view():
+            log("检测到家园视图（已越过开始界面），切回世界地图后继续")
+            recover_to_main_interface()
             return True
         if _find(start_path):
             log("检测到 start，点击进入")

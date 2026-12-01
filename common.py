@@ -1159,6 +1159,22 @@ MAIN_VIEW_WANFAMULU_STRICT = 0.95
 HOME_VIEW_SHIJIE_THRESHOLD = 0.90
 
 
+def at_home_view():
+    """家园视图判据：右下角「世界」切换按钮可见，且「玩法目录」匹配不到严格阈值。
+
+    2026-11-30 首次实测（家园 wanfamulu 0.887 / 世界按钮 1.000）；2026-12-01 冷启动
+    直接停在家园视图，登录流程只认「开始界面 / 主界面」，白等 180 秒判登录失败
+    —— 家园说明已经越过开始界面，切回世界地图即可，不必再等 start。
+
+    主界面右下角的「家园」入口与「世界」图标不同，实测匹配最高 0.657，不会误判。
+    """
+    if not find_center_silent(get_template_path("shijie.png"), HOME_VIEW_SHIJIE_THRESHOLD):
+        return False
+    return not find_center_silent(get_template_path("wanfamulu.png"),
+                                  MAIN_VIEW_WANFAMULU_STRICT,
+                                  client_region=BOTTOM_BAR_CLIENT_REGION)
+
+
 def at_main_interface(threshold=0.8):
     """主界面判据：底部「玩法目录」可见，**且没有任何返回箭头**。
 
@@ -1169,8 +1185,7 @@ def at_main_interface(threshold=0.8):
 
     2026-11-30 实机：家园视图底部是「玩点目录」，与「玩法目录」模板相似度 0.887
     （≥0.8）且没有返回箭头，主界面判据被骗成 True——红点领取收尾静默返回、翻翻乐
-    从家园开局失败。家园右下角有「世界」切换按钮（主界面没有），主界面真按钮匹配
-    ≥0.95，两者一起用即可区分家园与主界面。
+    从家园开局失败。家园判定见 `at_home_view()`。
     """
     tpl_wanfamulu = get_template_path("wanfamulu.png")
     if not find_center_silent(tpl_wanfamulu, threshold,
@@ -1179,13 +1194,7 @@ def at_main_interface(threshold=0.8):
     for back_template in ("exitck.png", "fanhui.png"):
         if find_center_silent(get_template_path(back_template), threshold):
             return False
-    is_home_view = (
-        find_center_silent(get_template_path("shijie.png"), HOME_VIEW_SHIJIE_THRESHOLD,
-                           client_region=BOTTOM_BAR_CLIENT_REGION)
-        and not find_center_silent(tpl_wanfamulu, MAIN_VIEW_WANFAMULU_STRICT,
-                                   client_region=BOTTOM_BAR_CLIENT_REGION)
-    )
-    return not is_home_view
+    return not at_home_view()
 
 
 # 「巅峰联赛」活动介绍页遮挡主界面时的兜底点位（客户区相对坐标）。

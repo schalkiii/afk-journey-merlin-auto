@@ -47,6 +47,7 @@ tpl_title = get_template_path("lieshouxunshangbiaoti.png")     # 悬赏面板标
 tpl_search = get_template_path("lieshoujingguai.png")          # 「搜寻精怪」（绿底=还有次数）
 tpl_join = get_template_path("lieshoujiaru.png")               # 卡片上的「加入」（不含次数数字）
 tpl_back = get_template_path("exit.png")                       # 返回箭头（通用模板）
+tpl_huodejiangli = get_template_path("huodejiangli.png")       # 「获得奖励」结算弹窗
 
 MATCH_THRESHOLD = 0.8
 JOIN_THRESHOLD = 0.85   # 「加入」模板只裁两个字，阈值取高一点防误命中
@@ -168,7 +169,11 @@ def _panel_still_here():
         return True
     if _find(tpl_title, timeout=1.5) is not None:
         return True
-    return _find(get_template_path("dianjikongbaichuguanbi.png"), timeout=1.0) is not None
+    if _find(get_template_path("dianjikongbaichuguanbi.png"), timeout=1.0) is not None:
+        return True
+    # 2026-12-01 实机：加入成功后可能直接弹「获得奖励」，而「点击空白处关闭」提示在
+    # 同帧被压暗/未渲染时会低于阈值——只看标题和提示会把真实成功误判成点击被吞。
+    return _find(tpl_huodejiangli, timeout=1.0) is not None
 
 
 def _use_own_searches():
@@ -227,7 +232,18 @@ def _join_others():
                 dismiss_popup_away_from()
                 click_position(join_pos, SETTLE_DELAY)
                 if not _panel_still_here():
-                    log("【狩猎悬赏】补点后仍未恢复面板，判定本次加入未生效")
+                    # 2026-12-01 实机：第二次「加入」点进了别的子页（标题消失、无空白
+                    # 提示），补点在旧坐标无效。先逐层退出子页再看标题是否回来：
+                    # 回来就继续找下一张卡片，而不是把整条任务直接标成未完成。
+                    log("【狩猎悬赏】补点后仍未恢复面板，尝试退出当前子页")
+                    for _ in range(2):
+                        back_pos = _find(tpl_back)
+                        if back_pos is None:
+                            break
+                        click_position(back_pos, SETTLE_DELAY)
+                    if _find(tpl_title, timeout=3.0) is not None:
+                        continue
+                    log("【狩猎悬赏】退出子页后仍未回到面板，判定本次加入未生效")
                     _incomplete["flag"] = True
                     break
             joined += 1

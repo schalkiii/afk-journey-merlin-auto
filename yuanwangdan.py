@@ -304,8 +304,15 @@ def _ensure_panel():
         if at_main_interface() and _enter_homestead():
             log(f"【家园愿望单】第 {attempt}/3 轮在主界面，重试点「家园」入口")
             continue
+        is_main = at_main_interface()
         log(f"【家园愿望单】第 {attempt}/3 轮未找到入口（"
-            f"{'在主界面，镜头可能没带到愿望单立牌' if at_main_interface() else '界面未知'}）")
+            f"{'在主界面，镜头可能没带到愿望单立牌' if is_main else '界面未知'}）")
+        if not is_main:
+            # 2026-12-01 实机：上一任务（推图）把界面留在挂机关卡/玩法目录等子页，
+            # 那里既没有愿望单入口，返回箭头也常常认不出（模板不匹配该页样式），
+            # 旧实现只睡 1 秒再试，3 轮必然全空。交通用恢复退出，下一轮再从主界面
+            # 点「家园」入口；愿望单面板开着时入口可见，不会走到这里。
+            flow_return_main()
         time.sleep(1.0)
     if entry_pos is None:
         log("【家园愿望单】3 轮共约 15 秒都没找到愿望单入口，任务终止")
