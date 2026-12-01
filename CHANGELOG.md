@@ -399,7 +399,8 @@
   **负验证**：短路登录家园分支、愿望单恢复分支、迷梦结束判据、狩猎「退出后继续」各一处，
   对应用例分别转红（均已还原）。
 - **门禁与成品**：`build.ps1 check` **520 passed**、ruff 基线一致（全仓 5 条）、
-  markdownlint 零 error；`dist/goldenhandmaidens.exe` 重新打包（2026-12-01 09:3x）。
+  markdownlint 零 error；`dist/goldenhandmaidens.exe` 重新打包（2026-12-01 09:18:24，
+  SHA256 `54617910…`，日志 `Rebuilding EXE-00.toc because goldenhandmaidens.exe missing`）。
 
 #### 2026-11-30 实机复盘：家园视图被当成主界面、推图重进模式退回玩法目录
 
