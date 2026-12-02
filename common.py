@@ -53,6 +53,47 @@ def _enable_dpi_awareness():
 
 _enable_dpi_awareness()
 
+# 运行期间保持系统与显示器唤醒。2026-12-02 定时任务实机：08:06 起整屏全黑
+# （08:27 NgcIso 启动说明期间锁屏/登录界面被激活），模板全部匹配不到，连续 3 项
+# 任务被判「未回到主界面」并提前结束本轮。SetThreadExecutionState 会重置显示器
+# 空闲计时，阻止屏幕保护与显示器休眠；状态是线程级的，必须在真正跑任务的线程里
+# 申请，线程结束时系统也会自动释放。
+_ES_CONTINUOUS = 0x80000000
+_ES_SYSTEM_REQUIRED = 0x00000001
+_ES_DISPLAY_REQUIRED = 0x00000002
+_display_awake = {"active": False}
+try:
+    _set_thread_execution_state = ctypes.windll.kernel32.SetThreadExecutionState
+except (AttributeError, OSError):
+    _set_thread_execution_state = None
+
+
+def acquire_display_awake():
+    """运行期间保持系统和显示器唤醒，返回是否申请成功。"""
+    if _display_awake["active"]:
+        return True
+    if _set_thread_execution_state is None:
+        return False
+    try:
+        ok = _set_thread_execution_state(
+            _ES_CONTINUOUS | _ES_SYSTEM_REQUIRED | _ES_DISPLAY_REQUIRED
+        )
+    except (OSError, ValueError):
+        return False
+    _display_awake["active"] = bool(ok)
+    return _display_awake["active"]
+
+
+def release_display_awake():
+    """结束运行后归还唤醒状态，允许系统按原设置休眠。"""
+    if not _display_awake["active"]:
+        return
+    _display_awake["active"] = False
+    if _set_thread_execution_state is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        _set_thread_execution_state(_ES_CONTINUOUS)
+
 import cv2
 import numpy as np
 import pyautogui
@@ -767,7 +808,11 @@ def _start_background_capture(hwnd):
                 "hwnd": hwnd, "session": session, "control": control, "error": None,
             })
         return True
-    except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+    # windows-capture 的失败类型不固定：2026-12-02 实机抛的是普通 Exception
+    # （"Failed to convert item to GraphicsCaptureItem"），旧实现只列了 OSError /
+    # ValueError / RuntimeError / cv2.error，异常直接冒到任务层，家园愿望单整项失败。
+    # 后台截图本来就是可选能力，任何初始化异常都应降级为普通截图。
+    except Exception as exc:  # noqa: BLE001 - 可选截图库的异常类型不固定，统一降级
         _bg_session["error"] = str(exc)
         if not _bg_session["warned"]:
             log(f"后台截图初始化失败，将使用普通屏幕截图: {exc}")
@@ -1152,27 +1197,38 @@ def dismiss_popup():
 
 
 # 主界面判据的两级阈值（2026-11-30）：底部「玩法目录」模板取自主界面，真按钮匹配
-# ≥0.95；家园视图把该按钮换成「玩点目录」，实测 0.887（字形相近、图标同源），
-# 只靠默认 0.8 阈值会把家园当成主界面。
+# ≥0.95；家园视图底部栏与主界面共用同一套按钮，区别在右下角的切换按钮：
+# 家园是「世界」、主界面是「家园」。
 MAIN_VIEW_WANFAMULU_STRICT = 0.95
-# 家园视图右下角的「世界」切换按钮（主界面没有），配合上面的严格阈值区分两者。
-HOME_VIEW_SHIJIE_THRESHOLD = 0.90
+# 家园视图右下角的「世界」切换按钮（主界面没有）。2026-12-02 实机复算：真实家园
+# 现场只有 0.815（11-30 的 1.000 是理想帧），而主界面同一模板最高 0.666，故取
+# 0.75——旧值 0.90 会把真实家园漏判成主界面，恢复流程因此不点「世界」。
+HOME_VIEW_SHIJIE_THRESHOLD = 0.75
+# 主界面右下角的「家园」入口。2026-12-02 实机：主界面 0.871~0.981，家园只有 0.663。
+# 它比「玩法目录」文字更稳：后者被点击特效/红点压住时会掉到 0.679，把主界面误判成
+# 「不在主界面」，恢复流程就会去点子页返回箭头。
+MAIN_VIEW_JIAYUAN_THRESHOLD = 0.80
 
 
 def at_home_view():
-    """家园视图判据：右下角「世界」切换按钮可见，且「玩法目录」匹配不到严格阈值。
+    """家园视图判据：右下角「世界」切换按钮可见，且不是主界面。
 
     2026-11-30 首次实测（家园 wanfamulu 0.887 / 世界按钮 1.000）；2026-12-01 冷启动
     直接停在家园视图，登录流程只认「开始界面 / 主界面」，白等 180 秒判登录失败
     —— 家园说明已经越过开始界面，切回世界地图即可，不必再等 start。
-
-    主界面右下角的「家园」入口与「世界」图标不同，实测匹配最高 0.657，不会误判。
+    2026-12-02 实机复算发现「世界」按钮并非总是满分（真实家园 0.815），且主界面
+    右下角有「家园」入口（0.871~0.981）、家园没有（0.663），据此调整判据。
     """
     if not find_center_silent(get_template_path("shijie.png"), HOME_VIEW_SHIJIE_THRESHOLD):
         return False
-    return not find_center_silent(get_template_path("wanfamulu.png"),
-                                  MAIN_VIEW_WANFAMULU_STRICT,
-                                  client_region=BOTTOM_BAR_CLIENT_REGION)
+    # 主界面真「玩法目录」按钮 ≈1.0，严格阈值能命中的一定是主界面
+    if find_center_silent(get_template_path("wanfamulu.png"),
+                          MAIN_VIEW_WANFAMULU_STRICT,
+                          client_region=BOTTOM_BAR_CLIENT_REGION):
+        return False
+    # 右下角「家园」入口存在即主界面；家园视图没有这个按钮
+    return not find_center_silent(get_template_path("jiayuanrukou.png"),
+                                  MAIN_VIEW_JIAYUAN_THRESHOLD)
 
 
 def at_main_interface(threshold=0.8):
@@ -1183,13 +1239,19 @@ def at_main_interface(threshold=0.8):
     「已在主界面」直接返回，随后按 HUD 坐标点击的赛季手册 / 月桂之旅 / 当前进度
     三个入口全部落空。主界面本身不显示返回箭头，用它把子页区分出来。
 
-    2026-11-30 实机：家园视图底部是「玩点目录」，与「玩法目录」模板相似度 0.887
-    （≥0.8）且没有返回箭头，主界面判据被骗成 True——红点领取收尾静默返回、翻翻乐
-    从家园开局失败。家园判定见 `at_home_view()`。
+    2026-11-30 实机：家园视图底部栏与主界面共用「玩法目录」按钮（相似度 0.887 ≥0.8）
+    且没有返回箭头，主界面判据被骗成 True——红点领取收尾静默返回、翻翻乐从家园
+    开局失败。家园判定见 `at_home_view()`。
+
+    2026-12-02 实机：点完「玩法目录」后点击特效正好压在文字上，模板分从 0.885 掉到
+    0.679（<0.8），主界面被误判成「不在主界面」，恢复流程白找一轮退出入口。主界面
+    右下角的「家园」入口实测 0.871~0.981、不受点击特效影响，故把它也作为正向锚点。
     """
     tpl_wanfamulu = get_template_path("wanfamulu.png")
-    if not find_center_silent(tpl_wanfamulu, threshold,
-                              client_region=BOTTOM_BAR_CLIENT_REGION):
+    wanfamulu_pos = find_center_silent(tpl_wanfamulu, threshold,
+                                       client_region=BOTTOM_BAR_CLIENT_REGION)
+    if not wanfamulu_pos and not find_center_silent(
+            get_template_path("jiayuanrukou.png"), MAIN_VIEW_JIAYUAN_THRESHOLD):
         return False
     for back_template in ("exitck.png", "fanhui.png"):
         if find_center_silent(get_template_path(back_template), threshold):
@@ -1211,15 +1273,27 @@ def open_wanfamulu(threshold=0.7, timeout=8, max_attempts=2):
     第二次才打开（日志表现为「命中 玩法目录」之后卡片连续 8~15 秒全部匹配不到）。
     点击后先确认标题（仅目录页出现，主界面/愿望单实测最高 0.58），未打开则补点一次，
     避免整条流程白等到超时。
+
+    2026-12-02 实机：点击落点会留下游戏内的点击特效，正好压住「玩法目录」文字，
+    重新匹配时分数从 0.885 掉到 0.679（<0.7），补点永远找不到按钮。改为记住首次
+    命中坐标，补点直接点原位置；同时用「是否已离开主界面」判断面板是否其实已打开。
     """
+    tpl_title = get_template_path("wanfamulubiaoti.png")
+    pos = find_center_silent(get_template_path("wanfamulu.png"), threshold,
+                             client_region=BOTTOM_BAR_CLIENT_REGION, timeout=timeout)
+    if pos is None:
+        return False
     for attempt in range(1, max_attempts + 1):
-        if not wait_and_click(get_template_path("wanfamulu.png"), "wanfamulu", threshold,
-                              client_region=BOTTOM_BAR_CLIENT_REGION, timeout=timeout):
-            return False
-        if find_center_silent(get_template_path("wanfamulubiaoti.png"), 0.8, timeout=3.0):
+        if attempt > 1:
+            log(f"玩法目录未打开（第 {attempt - 1} 次点击可能被窗口激活吞掉），补点一次")
+        click_position(pos, wait=1.0, twice=False)
+        # 面板打开有加载动画，3 秒偏短（12-02 实测有时要 4 秒以上标题才出现）
+        if find_center_silent(tpl_title, 0.8, timeout=5.0):
             return True
-        if attempt < max_attempts:
-            log(f"玩法目录未打开（第 {attempt} 次点击可能被窗口激活吞掉），补点一次")
+        if not at_main_interface():
+            # 已经离开主界面但标题没认出来：面板大概率已打开，交给调用方按目标卡片继续
+            log("玩法目录已打开（界面已离开主界面），但标题未识别，继续后续流程")
+            return True
     log("玩法目录未打开，无法进入目标玩法")
     return False
 
@@ -1247,11 +1321,20 @@ def recover_to_main_interface(max_tries=8):
     # 旧列表全落空后 20 秒判「没有可用的退出入口」，连续 3 项被跳过并触发熔断。
     exit_templates = [tpl_close, tpl_tuichulibao, tpl_xuyuan_tuichu, tpl_exitck, tpl_exit]
     promo_outside_tried = False
+    blank_seen = False
 
     for _ in range(max_tries):
         check_stop()
         if at_main_interface():
             return True
+        # 2026-12-02 实机：无人值守时屏幕被锁（或显示器休眠），整屏全黑，所有模板
+        # 都匹配不到；旧实现当作「没有退出入口」，连累后面 3 项任务全部跳过。
+        # 全黑时点任何坐标都没有意义，先等画面恢复；失败时在日志里点名这个原因。
+        if is_loading_screen(brightness_threshold=8.0):
+            blank_seen = True
+            log("画面接近全黑（可能已锁屏 / 显示器休眠 / 游戏加载中），等待画面恢复…")
+            time.sleep(3.0)
+            continue
         # 翻翻乐「触发事件-灵魂石种族许愿」选择页：既没有返回箭头也没有空白关闭提示，
         # 只能从四个阵营选项里选一个才能离开（2026-11-18 实测把它留在屏上，拖垮了
         # 推图 / 家园愿望单 / 幻灵推图 / 循环推图四项）。选项行坐标见 fanfanle.py。
@@ -1273,9 +1356,11 @@ def recover_to_main_interface(max_tries=8):
             log("检测到「战斗阶段」通报弹窗，点击「查看战斗结果」离开。")
             click_position(pos_zhandou, wait=2.0, twice=False)
             continue
-        # 家园视图（底部是「玩点目录」）：没有任何 exit / exitck / fanhui 返回箭头，
-        # 只能点右下角「世界」切回世界地图。2026-11-30 实机：主界面判据被家园骗过，
-        # 红点领取收尾静默返回后翻翻乐从家园开局，「菜单 → 任务」永远打不开任务面板。
+        # 家园视图：与主界面共用底部栏，区别是右下角为「世界」而不是「家园」。
+        # 没有任何 exit / exitck / fanhui 返回箭头，只能点「世界」切回世界地图。
+        # 2026-11-30 实机：主界面判据被家园骗过，红点领取收尾静默返回后翻翻乐从家园
+        # 开局，「菜单 → 任务」永远打不开任务面板。2026-12-02 实机：同一坐标第一次
+        # 点击曾因窗口激活被吞，靠下一轮重新判成家园后再点一次才切过去。
         pos_shijie = find_center_silent(tpl_shijie, HOME_VIEW_SHIJIE_THRESHOLD)
         if pos_shijie:
             log("检测到家园视图，点击「世界」切回世界地图。")
@@ -1311,7 +1396,9 @@ def recover_to_main_interface(max_tries=8):
             time.sleep(1.0)
     if not at_main_interface():
         # 静默失败会让调用方以为恢复过、继续派发后续任务，导致整轮连锁失败却看不出原因
-        log("未能回到主界面：屏上没有任何可用的退出入口，后续任务可能连锁失败，请人工确认。")
+        blank_hint = "；期间画面接近全黑，疑似锁屏或显示器休眠" if blank_seen else ""
+        log(f"未能回到主界面：屏上没有任何可用的退出入口{blank_hint}，"
+            "后续任务可能连锁失败，请人工确认。")
         return False
     return True
 

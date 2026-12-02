@@ -91,6 +91,11 @@ BATTLE_STALL_LIMIT = int(MAX_BATTLE_TIME / OUTCOME_POLL)
 # 用 at_main_interface() 判定；返回值沿用 (template, pos) 结构便于上层分支）。
 MAIN_INTERFACE_SIGNAL = "__main_interface__"
 
+# 进入阵容页后最多点几次「编辑下一场」。正常两下就够（第 1、2 队 → 战斗），但首次
+# 点击偶尔被窗口激活吞掉：2026-12-02 08:56 实机三次都还是「编辑下一场」，只差一次
+# 补点就能进战斗，旧上限 3 却直接判「完成 0 场」。放到 5，避免一次吞点击就整项失败。
+MAX_LINEUP_SWITCHES = 5
+
 
 def _wait_for_any(templates, timeout, interval=0.5, quiet=False):
     """等待多张图中任意一张出现；返回 (template_path, pos)，超时返回 None。
@@ -229,7 +234,7 @@ def _select_opponent_and_lineup():
     # 依次编辑第 2、3 队；按钮变成「战斗」即停止。切换动画期间两种按钮都可能短暂
     # 不可见，必须「等任一种出现」：2026-11-07 实机先查战斗、再等编辑下一场，结果
     # 战斗还没渲染出来就去等已消失的编辑按钮，白等 6 秒后误判失败（完成 0 场）。
-    for _ in range(3):
+    for _ in range(MAX_LINEUP_SWITCHES):
         hit = _wait_for_any(
             [(tpl_zhandou, "战斗"), (tpl_bianji, "编辑下一场")], timeout=6.0
         )
@@ -254,6 +259,9 @@ def _select_opponent_and_lineup():
             return True
         time.sleep(0.8)
     log("三队确认后仍未出现「战斗」按钮，结束。")
+    # 失败现场由调度层在收尾恢复之后才保存，那时阵容页已被退出，看不出卡在哪一步。
+    # 这里先存一份（用独立任务名，避免被调度层同名的「最新一份」清理掉）。
+    capture_failure_context("巅峰竞技场-阵容页", "连续点击「编辑下一场」后仍未出现「战斗」按钮")
     return False
 
 

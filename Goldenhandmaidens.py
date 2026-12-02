@@ -2576,6 +2576,9 @@ class GameBotGUI:
         assert log_format.current_task() is None, (
             "已有运行循环在执行（log_format 任务上下文非空），禁止并行启动第二个运行循环"
         )
+        # 2026-12-02 定时任务实机：无人值守运行中屏幕被锁，整屏全黑导致连续失败。
+        # 在实际跑任务的线程里申请保持唤醒（线程结束时系统也会自动释放）。
+        common.acquire_display_awake()
         # 先把子脚本的 print 调试日志转发到运行日志面板（经队列，主线程节流刷新）
         sys.stdout = _StdoutTee(self._enqueue_log)
 
@@ -2727,6 +2730,8 @@ class GameBotGUI:
         if cleanup:
             # 稍等一拍：让日志队列先把「所有脚本已停止」刷进面板，再动手拆窗口
             self.root.after(300, self._after_run_cleanup)
+        # 运行结束，归还唤醒状态；锁屏风险只存在于运行期间
+        common.release_display_awake()
         
     def _enqueue_log(self, message):
         """日志汇聚回调（工作线程调用）：仅把消息放入队列，线程安全、零 Tk 操作。"""

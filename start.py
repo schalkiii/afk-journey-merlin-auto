@@ -197,6 +197,13 @@ def main():
         if at_main_interface():
             log("启动任务执行完成：已确认位于主界面")
             return True
+        # 2026-12-02 实机：冷启动点完 start 后直接落在家园视图，旧实现只认主界面，
+        # 白等满 120 秒判登录失败（随后的恢复才点「世界」切走）。家园说明已经进入
+        # 游戏，这里直接走同一条恢复路径，不要继续空等。
+        if at_home_view():
+            log("检测到家园视图（登录已进入游戏），切回世界地图")
+            recover_to_main_interface()
+            continue
         if _find(get_template_path("dianjikongbaichuguanbi.png")):
             wait_and_click(get_template_path("dianjikongbaichuguanbi.png"),
                            "dianjikongbaichuguanbi(收尾弹窗)")
