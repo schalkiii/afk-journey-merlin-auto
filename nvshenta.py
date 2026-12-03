@@ -213,11 +213,6 @@ def do_saodang_and_exit():
     return True
 
 
-def _wait_saodang(timeout):
-    """等扫荡按钮出现（带超时轮询，避免加载中被秒判失败）。"""
-    return find_center_silent(tpl_nvshentasaodang, 0.8, timeout=timeout) is not None
-
-
 def _yijiannianya_visible(threshold=0.8):
     """新版女神塔页面（本赛季「迅疾秘藏」样式）没有挑战 / 扫荡长条按钮，只有「一键碾压」。
 

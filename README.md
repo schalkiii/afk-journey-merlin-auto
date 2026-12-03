@@ -275,6 +275,9 @@
 - **重复触发护栏**：`FIRE_GUARD_SECONDS`（10 秒）时间窗 + `_schedule_gen` 代号，防止多条定时线程同时到点把游戏拉起两次。
 - **游戏就绪判定**：`common.wait_for_game_ready()` 等窗口 + 客户区 1600×900 + **出现游戏内界面标志**才算就绪
   （只判亮度会把「正在更新资源 21%」当成就绪）；等待放在后台线程，不冻 GUI 与 F9。
+- **运行期保持唤醒**：跑任务期间申请 `SetThreadExecutionState`（系统 + 显示器），防止无人值守时
+  锁屏或显示器休眠导致点击与截图全部失效；恢复流程遇到整屏全黑只等待不盲点，日志会点名
+  「疑似锁屏」。结束运行即归还，不影响系统原有休眠设置。
 - **冷启动补登录**：冷启动且任务列表里没有「登录」时，先跑一次登录再开跑任务；登录未确认到位只记日志、不整轮放弃。
 - **连锁失败熔断**：连续 3 项因「无法回到主界面」被跳过就提前结束本轮，避免在错界面逐项空转数分钟。
 
@@ -458,8 +461,9 @@ jiance.py                礼包 / 弹窗检测工具（check_and_handle_libao，
 updater.py                检查更新与自更新
 version.py                本地版本号
 requirements.txt          运行时依赖（按本机 Python 3.13 实测版本 pin）
-requirements-dev.txt      开发依赖（pytest / ruff / pyinstaller）
+requirements-dev.txt      开发依赖（pytest / ruff / flake8 / pyinstaller）
 build.ps1                 统一构建入口：build / check / clean（pwsh 7 优先；5.1 亦可，脚本带 UTF-8 BOM）
+hooks/                    提交/推送门禁模板（cp hooks/pre-commit hooks/pre-push .git/hooks/）
 .ruff_baseline            ruff 存量基线（每行 `文件=条数`，由 build.ps1 check 消费）
 launch_game.py            命令行启动游戏并可联动启动本项目脚本（新增）
 templates/                界面模板图片
@@ -470,6 +474,7 @@ doc/                      规范与方法学：
   doc/GUI.md                       界面结构与视觉规范（布局/缩放/配色/控件自绘理由/定时提示/框架评估）
   doc/CLIENT-RESOLUTION.md         客户区 1600×900 假设与偏移常量登记表
   doc/AUDIT-REPORT-2026-11-07.md   2026-11-07 全面审计快照（问题清单 / 改进建议，行号与计数为当时值）
+  doc/AUDIT-REPORT-2026-12-03.md   2026-12-03 全面审计（环境阻塞 / clean→check / hooks / 死代码；含误报排除）
 game_bot_config.json      用户配置（运行时生成，字段见 doc/CONFIG.md）
 game_bot.log              本地持久化日志（运行日志写入文件，可在程序「运行日志」窗口查看 / 刷新 / 清空）
 warehouse_heroes.txt      仓库扫描结果（运行时生成；flow_tower 读它判断「我方练度是否够这套阵容」）

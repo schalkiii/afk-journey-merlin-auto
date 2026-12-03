@@ -440,7 +440,7 @@ def _recognize_hero(card_roi):
     识别卡片中的英雄 ID（仓库扫描入口）。
     在 card_roi 上半部分裁剪头像区域，与 HERO_TEMPLATES 做多尺度匹配。
     匹配循环统一委托 _match_best_hero，仓库默认使用 HERO_TEMPLATE_SCALE_* 尺度范围
-    与 0.6 默认阈值（gubian/dashu/luka/kaka/bailang 另行抬高）。
+    与 HERO_MATCH_THRESHOLD 默认阈值（gubian/dashu/luka/kaka/bailang 另行抬高）。
     """
     if card_roi is None:
         return None
@@ -459,7 +459,7 @@ def _recognize_hero(card_roi):
     # 不同英雄使用不同的匹配阈值
     if best_hero:
         hero_thresholds = {"gubian": 0.8, "dashu": 0.8, "luka": 0.8, "kaka": 0.9, "bailang": 0.8}
-        required = hero_thresholds.get(best_hero, 0.6)
+        required = hero_thresholds.get(best_hero, HERO_MATCH_THRESHOLD)
         if best_score > required:
             return best_hero
 

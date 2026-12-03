@@ -8,5 +8,9 @@ pytest==9.1.1
 # Lint / 代码风格（项目收尾要求 ruff 清零 error/warning）
 ruff==0.16.10
 
+# 提交前钩子（hooks/pre-commit）会调用 flake8；build.ps1 用 ruff 做全仓基线比对。
+# 两者分工不同（flake8 管暂存文件、ruff 管基线），都必须安装。
+flake8==7.4.1
+
 # 打包单文件 exe（goldenhandmaidens.spec）
 pyinstaller==6.22.3

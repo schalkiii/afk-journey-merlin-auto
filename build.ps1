@@ -53,7 +53,12 @@ function Invoke-Check {
     # 历史临时文件，受限会话里的批量删除守卫会把它判成 SystemExit(1)，用例其实全绿。
     # 新目录不存在，pytest 只创建、不删除；累积的目录由 clean 目标清理。
     $runTag = (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + (Get-Random -Maximum 9999)
-    & $Python -m pytest -q -p no:cacheprovider --basetemp=".pytest_tmp/run_$runTag"
+    # --basetemp 只会创建最后一级目录，要求父目录已存在。clean 会删掉 .pytest_tmp，
+    # 新克隆/刚 clean 完直接 check 时 530 条用例会全部 FileNotFoundError；
+    # 这里显式建父目录，保证「clean → check」在任何干净环境下都能跑通。
+    $baseTempRoot = Join-Path $RepoRoot '.pytest_tmp'
+    New-Item -ItemType Directory -Path $baseTempRoot -Force | Out-Null
+    & $Python -m pytest -q -p no:cacheprovider --basetemp="$baseTempRoot\run_$runTag"
     if ($LASTEXITCODE -ne 0) {
         Write-Output "[check] pytest 未全绿，退出码 $LASTEXITCODE"
         $script:ExitCode = 1

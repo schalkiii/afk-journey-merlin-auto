@@ -73,28 +73,6 @@ def click_root(name, label=None, threshold=0.8):
         label = name
     return wait_and_click(tpl_root(name), label, threshold)
 
-def find_any_mg(names, threshold=None):
-    """同时检测多个模板，返回第一个匹配的 (name, (x,y)) 或 (None, None)"""
-    if threshold is None:
-        threshold = cfg("thresholds", {}).get("default", 0.8)
-    for name in names:
-        pos = find_center(tpl(name), threshold)
-        if pos is not None:
-            return name, pos
-    return None, None
-
-def find_all_mg(names, threshold=None):
-    """检测所有模板，返回匹配到的 {name: (x,y)}"""
-    if threshold is None:
-        threshold = cfg("thresholds", {}).get("default", 0.8)
-    found = {}
-    for name in names:
-        pos = find_center(tpl(name), threshold)
-        if pos is not None:
-            found[name] = pos
-    return found
-
-
 def find_all_mg_fast(names, threshold=None, img=None):
     """一次截图匹配全部模板（用于高频轮询场景）"""
     import cv2

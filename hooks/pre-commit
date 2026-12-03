@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# =====================================================================
+# 提交前门禁（来源：项目规则《Lint 清理规则》· 门禁绑定）
+#  1) 密钥扫描（所有仓库强制拦截）
+#  2) 按项目类型 lint 清零：Rust=clippy / Python=flake8 / JS=npm run lint
+#     / Go=go vet / Markdown=markdownlint / Verilog=verible|verilator
+#  自研仓库（origin 含 schalkiii）：lint 失败 → 拦截提交
+#  第三方仓库（fork/上游）：lint 失败 → 仅警告（上游代码质量不由本地兜底）
+#  跳过本次门禁：git commit --no-verify（须在提交说明写明理由）
+# =====================================================================
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+ORIGIN=$(git remote get-url origin 2>/dev/null || echo "")
+STRICT=0
+case "$ORIGIN" in *schalkiii*) STRICT=1 ;; esac
+MODE=$([ "$STRICT" = 1 ] && echo "强制" || echo "第三方仓库·仅警告")
+echo "── 提交前门禁（$MODE）──"
+
+# ---------- 1) 密钥扫描（全部仓库强制） ----------
+SCAN=$(git diff --cached -U0 --diff-filter=ACM \
+  | grep -nEi '(passkey|api[-_]?key|apikey|password|passwd|secret|token|uuid|cookie)[^A-Za-z0-9]{0,4}[:=][^A-Za-z0-9]{0,4}[A-Za-z0-9+/_.@-]{16,}' \
+  | grep -vEi 'deadbeef|fixture|example|changeme|placeholder|your[_-]|xxxx|test[_-]|dummy|\*\*\*|<[a-z_]+>|0123456789abcdef' \
+  || true)
+if [ -n "$SCAN" ]; then
+  echo "✗ 疑似密钥进入暂存区，已拦截：" >&2
+  echo "$SCAN" | head -8 >&2
+  echo "  处理：改用合成值（fixture/deadbeef…）或环境变量；确需提交请 git commit --no-verify 并写明理由。" >&2
+  exit 1
+fi
+echo "  ✓ 密钥扫描"
+
+# ---------- 2) 按类型 lint ----------
+STAGED=$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACM)
+LINT_FAIL=0
+
+run_check() {
+  # run_check <名称> <命令...>：输出捕获，失败给出尾部原因
+  local name="$1"; shift
+  local out rc
+  out=$("$@" 2>&1); rc=$?
+  if [ $rc -eq 0 ]; then
+    echo "  ✓ $name"
+  else
+    echo "  ✗ $name" >&2
+    echo "$out" | tail -15 | sed 's/^/     /' >&2
+    LINT_FAIL=1
+  fi
+}
+
+# 选装有指定模块的解释器（用户机器 python=3.14 无 flake8，dev 依赖在 py -3.13）
+pick_py() {
+  local mod="$1" v
+  if command -v python >/dev/null 2>&1 && python -m "$mod" --version >/dev/null 2>&1; then
+    echo "python"; return
+  fi
+  if command -v python3 >/dev/null 2>&1 && python3 -m "$mod" --version >/dev/null 2>&1; then
+    echo "python3"; return
+  fi
+  if command -v py >/dev/null 2>&1; then
+    for v in 3.13 3.12 3.11; do
+      if py -$v -m "$mod" --version >/dev/null 2>&1; then echo "py -$v"; return; fi
+    done
+  fi
+  echo ""
+}
+
+# Rust：clippy 零警告（只在暂存了 .rs 时触发）
+if echo "$STAGED" | grep -qE '\.rs$' && [ -f Cargo.toml ] && command -v cargo >/dev/null 2>&1; then
+  run_check "cargo clippy（0 警告）" timeout 300 cargo clippy --workspace --all-targets -- -D warnings
+fi
+
+# Python：flake8（暂存 .py 文件；有配置按配置）
+if echo "$STAGED" | grep -qE '\.py$'; then
+  PYFILES=$(echo "$STAGED" | grep -E '\.py$' | tr '\n' ' ')
+  PYF=$(pick_py flake8)
+  PYR=$(pick_py ruff)
+  if [ -n "$PYF" ]; then
+    # shellcheck disable=SC2086
+    run_check "flake8" $PYF -m flake8 $PYFILES
+  elif [ -n "$PYR" ]; then
+    # shellcheck disable=SC2086
+    run_check "ruff" $PYR -m ruff check $PYFILES
+  else
+    echo "  ! 未安装 flake8/ruff，跳过 Python lint（请装 requirements-dev.txt）" >&2
+    LINT_FAIL=1
+  fi
+fi
+
+# JS/TS：package.json 声明 lint 脚本时执行（依赖缺失则跳过）
+if echo "$STAGED" | grep -qE '\.(js|ts|jsx|tsx)$' && [ -f package.json ] \
+   && grep -q '"lint"' package.json && [ -d node_modules ] && command -v npm >/dev/null 2>&1; then
+  run_check "npm run lint" npm run lint --silent
+fi
+
+# Go
+if echo "$STAGED" | grep -qE '\.go$' && command -v go >/dev/null 2>&1; then
+  run_check "go vet" go vet ./...
+fi
+
+# Markdown：markdownlint（skills 元仓库门禁）
+if echo "$STAGED" | grep -qE '\.(md|mdc)$' && command -v markdownlint >/dev/null 2>&1; then
+  MDFILES=$(echo "$STAGED" | grep -E '\.(md|mdc)$' | tr '\n' ' ')
+  # shellcheck disable=SC2086
+  run_check "markdownlint" markdownlint $MDFILES
+fi
+
+# Verilog/SystemVerilog：verible 优先，其次 verilator
+if echo "$STAGED" | grep -qE '\.(sv|svh|v)$'; then
+  VFILES=$(echo "$STAGED" | grep -E '\.(sv|svh|v)$' | tr '\n' ' ')
+  if command -v verible-verilog-lint >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    run_check "verible-verilog-lint" verible-verilog-lint $VFILES
+  elif command -v verilator >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    run_check "verilator --lint-only" verilator --lint-only $VFILES
+  else
+    echo "  ! 未安装 verible/verilator，跳过 HDL lint" >&2
+  fi
+fi
+
+# ---------- 3) 结论 ----------
+if [ "$LINT_FAIL" = 1 ]; then
+  if [ "$STRICT" = 1 ]; then
+    echo "✗ Lint：存在 error/warning，已拦截提交（自研仓库强制清零）。" >&2
+    exit 1
+  fi
+  echo "⚠ Lint：存在 error/warning（第三方仓库，仅警告放行）。" >&2
+  exit 0
+fi
+echo "Lint：零 error/warning"
+exit 0

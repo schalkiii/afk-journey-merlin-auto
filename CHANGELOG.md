@@ -361,6 +361,32 @@
 
 ### 判据与流程修正（实机修复）
 
+#### 2026-12-03 工程收尾：目录清理、Project Audit 与代码质量清零
+
+- **目录清理**：`build.ps1 clean` 清掉 `build/`、`.pytest_tmp/`、`__pycache__/` 等约 172MB；
+  另删 `debug/probe/`（67MB，11 月旧勘察图）、`game_bot.log.1`（5MB 轮转日志）与空目录
+  `.screenshots/`、`debug/probe_tower/`。`dist/` 成品与 `templates/` 保留。
+- **环境阻塞（非项目代码）**：08:33 安装的 orphan-audit 导入钩子
+  （`oa_import_hook.pth`）在 site 初始化早期加载 `importlib.machinery`，父包属性未回挂；
+  `pytest` 一导入就在 `_pytest/assertion/rewrite.py` 抛
+  `AttributeError: module 'importlib' has no attribute 'machinery'`。已在钩子内补回
+  `importlib.machinery = sys.modules["importlib.machinery"]`，pytest 9.1.1 恢复；
+  CLAUDE.md 记录了这个环境坑。
+- **审计发现与修复**（详见 `doc/AUDIT-REPORT-2026-12-03.md`）：
+  - `build.ps1` 的 `--basetemp` 只创建最后一级目录，`clean` 删掉 `.pytest_tmp` 后
+    530 条用例全部 `FileNotFoundError`；pytest 前显式创建父目录，保证「clean → check」可复现。
+  - `requirements-dev.txt` 补 `flake8==7.4.1`（提交前钩子使用，此前新环境会静默降级为只跑 ruff）。
+  - 新增 `hooks/pre-commit`、`hooks/pre-push` 模板；CLAUDE.md 补安装命令，换机不再丢门禁。
+  - 删除 `flow_migong.find_any_mg/find_all_mg`、`nvshenta._wait_saodang` 三处死代码；
+    `warehouse.HERO_MATCH_THRESHOLD` 接回默认阈值（值仍 0.6，行为不变）。
+  - README §14 补「运行期保持唤醒 / 全黑只等待」；项目结构补本审计报告入口。
+- **审计排除项**：8 条审计代理误报已逐条核实（updater 已指向本 fork、doc 报告仍在、
+  `config.json` 已忽略、愿望单排序说明已存在、print 被 `_StdoutTee` 捕获等），
+  写入审计报告避免后续重复排查。
+- **门禁**：`build.ps1 check` **530 passed**、ruff 基线一致、markdownlint 零 error。
+- **成品**：`dist/goldenhandmaidens.exe` 重新打包（2026-12-03 09:18:32，92,633,227 字节，
+  SHA256 `84393711…`）。
+
 #### 2026-12-02 实机复盘：定时运行锁屏整屏全黑、家园阈值漏判、玩法目录点击特效
 
 - **现象**：08:00 定时启动后 6 项 ✘（登录 / 邮件 / 普竞 / 迷梦 / 女神塔 / 挂机奖励），

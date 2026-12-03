@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# =====================================================================
+# 推送前门禁（来源：项目规则《Lint 清理规则》· 门禁绑定）
+#  按项目类型跑测试套件；自研仓库失败拦截 push，第三方仓库仅警告。
+#  跳过本次门禁：git push --no-verify（须说明理由）
+# =====================================================================
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+ORIGIN=$(git remote get-url origin 2>/dev/null || echo "")
+STRICT=0
+case "$ORIGIN" in *schalkiii*) STRICT=1 ;; esac
+MODE=$([ "$STRICT" = 1 ] && echo "强制" || echo "第三方仓库·仅警告")
+echo "── 推送前测试门禁（$MODE）──"
+
+TEST_FAIL=0
+run_test() {
+  local name="$1"; shift
+  local out rc
+  out=$("$@" 2>&1); rc=$?
+  if [ $rc -eq 0 ]; then
+    echo "  ✓ $name"
+  else
+    echo "  ✗ $name" >&2
+    echo "$out" | tail -15 | sed 's/^/     /' >&2
+    TEST_FAIL=1
+  fi
+}
+
+# 选装有指定模块的解释器（用户机器 python=3.14 无 flake8，dev 依赖在 py -3.13）
+pick_py() {
+  local mod="$1" v
+  if command -v python >/dev/null 2>&1 && python -m "$mod" --version >/dev/null 2>&1; then
+    echo "python"; return
+  fi
+  if command -v python3 >/dev/null 2>&1 && python3 -m "$mod" --version >/dev/null 2>&1; then
+    echo "python3"; return
+  fi
+  if command -v py >/dev/null 2>&1; then
+    for v in 3.13 3.12 3.11; do
+      if py -$v -m "$mod" --version >/dev/null 2>&1; then echo "py -$v"; return; fi
+    done
+  fi
+  echo ""
+}
+
+# Rust：全量测试
+if [ -f Cargo.toml ] && command -v cargo >/dev/null 2>&1; then
+  run_test "cargo test --workspace" timeout 600 cargo test --workspace
+fi
+
+# Python：pytest（有 tests/ 才跑）
+if [ -d tests ] && { [ -f pytest.ini ] || [ -f pyproject.toml ] || [ -f setup.cfg ] || ls tests/test_*.py >/dev/null 2>&1; }; then
+  PYP=$(pick_py pytest)
+  if [ -n "$PYP" ]; then
+    # shellcheck disable=SC2086
+    run_test "pytest tests/" $PYP -m pytest tests/ -q
+  else
+    echo "  ! 未安装 pytest，跳过（请装 requirements-dev.txt）" >&2
+  fi
+fi
+
+# JS/TS：npm test（声明了且不是默认占位）
+if [ -f package.json ] && grep -q '"test"' package.json && [ -d node_modules ] \
+   && command -v npm >/dev/null 2>&1; then
+  run_test "npm test" npm test --silent
+fi
+
+# Go
+if [ -f go.mod ] && command -v go >/dev/null 2>&1; then
+  run_test "go test ./..." go test ./...
+fi
+
+if [ "$TEST_FAIL" = 1 ]; then
+  if [ "$STRICT" = 1 ]; then
+    echo "✗ 测试失败，已拦截 push（自研仓库必须全绿）。" >&2
+    exit 1
+  fi
+  echo "⚠ 测试失败（第三方仓库，仅警告放行）。" >&2
+  exit 0
+fi
+echo "测试：全绿"
+exit 0

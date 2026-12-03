@@ -94,6 +94,11 @@ Don't checklist all four every time — pick the one most relevant to the change
 
 - 提交前必须跑 `pwsh -NoProfile -File build.ps1 check`（`powershell` 亦可，脚本带 UTF-8 BOM；
   compileall + pytest + ruff 基线比对，退出码 0 才算通过）。
+- 新克隆/换机后先安装本地钩子：`cp hooks/pre-commit hooks/pre-push .git/hooks/`（Git Bash）。
+  模板在 `hooks/`，与本地 `.git/hooks/` 内容一致；缺了它们提交/推送门禁会静默消失。
+- 若 `python -m pytest` 报 `AttributeError: module 'importlib' has no attribute 'machinery'`，
+  先查 environment 里的 orphan-audit 导入钩子（`oa_import_hook.pth`）；项目代码无关，
+  处置记录见 `doc/AUDIT-REPORT-2026-12-03.md`。
 - lint 基线见 `.ruff_baseline`（逐文件 `文件=条数`），任何文件告警数不得高于基线；下降视为改善。
   当前基线只剩 **5 条有意保留的 catch-all**（`Goldenhandmaidens.py=3`、`pata.py=2`），原因写在基线注释里。
 - 改动 `.md` 后跑 `markdownlint README.md CHANGELOG.md CLAUDE.md doc\*.md`（规则配置见 `.markdownlint.json`，
