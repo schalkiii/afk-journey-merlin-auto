@@ -1907,6 +1907,12 @@ class GameBotGUI:
         if not enabled:
             messagebox.showwarning("警告", "没有启用任何脚本！")
             return
+        # 2026-12-06 实机：上一轮自然结束会走 run_scripts_thread 末尾的 stop_all，
+        # 把 stop_event 置位。定时到点若不清掉，wait_for_game_ready() 的首个
+        # check_stop() 会立刻抛 StopRequested，日志误报「等待游戏就绪时被 F9 停止」，
+        # 整次定时白跑；手动 F8 会经 _begin_run 清标志，所以只有定时路径会中招。
+        # 新的一次启动流程开始前必须清掉上一轮的停止标志。
+        self.stop_event.clear()
         if launch_game and not is_game_running():
             ok = self.launch_game_from_shortcut()
             # 只有真的把游戏拉起来了才算冷启动：拉起失败时 game_launch_delay 到点

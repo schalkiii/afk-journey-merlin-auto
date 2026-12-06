@@ -361,6 +361,23 @@
 
 ### 判据与流程修正（实机修复）
 
+#### 2026-12-06 实机复盘：跨夜定时启动被上一轮残留的停止标志误报「F9」
+
+- **现象**：GUI 昨天跑完没关（08:44:21 正常结束，08:44:32 按设置关闭游戏），今天
+  08:00 定时到点后，日志在 08:01:02 写「等待游戏就绪时被 F9 停止」——用户并未按 F9；
+  随后手动「开始运行」恢复正常。
+- **根因**：`run_scripts_thread` 末尾无条件 `stop_all()`，把 `stop_event` 置位；
+  定时路径 `launch_game_then_start()` 在 60 秒延迟后直接进入 `wait_for_game_ready()`，
+  其首个 `check_stop()` 读到**上一轮残留**的停止标志，立刻抛 `StopRequested`，
+  于是日志误报 F9。手动 F8 会经 `_begin_run()` 清标志，所以只有定时路径中招；
+  GUI 跨夜不关时，第二天必然复现。
+- **修复**：`launch_game_then_start()` 在启动/等待前先 `stop_event.clear()`；
+  新增 `tests/test_gui_run_status.py::test_launch_then_start_clears_stale_stop_event`。
+  **负验证**：注释掉 clear 后该用例转红（`stop_event` 仍为 set），恢复后 8 passed。
+- **门禁与成品**：`build.ps1 check` **531 passed**、ruff 基线一致、markdownlint 零 error；
+  `dist/goldenhandmaidens.exe` 重新打包（2026-12-06 08:14:40，92,633,221 字节，
+  SHA256 `16C53F4A…`）。
+
 #### 2026-12-03 工程收尾：目录清理、Project Audit 与代码质量清零
 
 - **目录清理**：`build.ps1 clean` 清掉 `build/`、`.pytest_tmp/`、`__pycache__/` 等约 172MB；

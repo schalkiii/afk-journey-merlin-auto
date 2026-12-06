@@ -172,6 +172,24 @@ def test_launch_then_start_without_launch_flag_does_not_start_game(
     assert calls[0][0] == 0
 
 
+def test_launch_then_start_clears_stale_stop_event(app, monkeypatch, scheduled):
+    """上一轮结束的 stop_all 会置位 stop_event；下一次定时启动必须先清掉。
+
+    2026-12-06 实机：GUI 跨夜未关，08:00 定时到点后 wait_for_game_ready 读到昨天
+    08:44 残留的停止标志，立即抛 StopRequested，日志误报「等待游戏就绪时被 F9 停止」，
+    整次定时白跑。手动 F8 会经 _begin_run 清标志，所以只有定时路径中招。
+    """
+    _, fake_after = scheduled
+    app.stop_event.set()
+    monkeypatch.setattr(gui, "is_game_running", lambda: True)
+    monkeypatch.setattr(app.root, "after", fake_after)
+    app.scripts[0].enabled = True
+
+    app.launch_game_then_start(launch_game=True)
+
+    assert app.stop_event.is_set() is False
+
+
 def test_start_all_is_run_only_and_never_launches_game(app, monkeypatch):
     begun = []
     monkeypatch.setattr(app, "launch_game_from_shortcut", lambda: begun.append("launch"))
