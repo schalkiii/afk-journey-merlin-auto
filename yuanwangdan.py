@@ -303,6 +303,12 @@ def _ensure_panel():
             continue
         if at_main_interface() and _enter_homestead():
             log(f"【家园愿望单】第 {attempt}/3 轮在主界面，重试点「家园」入口")
+            # 2026-12-18 实机：进了家园视图却直接 continue，等循环跑完（最后一轮时就是
+            # 当场结束）仍然 entry_pos=None，落成「3 轮都没找到入口」判任务失败——
+            # 日志里「重试点家园入口」与「任务终止」打在同一秒。这里立刻再找一次入口。
+            entry_pos = _find(tpl_entry)
+            if entry_pos is not None:
+                break
             continue
         is_main = at_main_interface()
         log(f"【家园愿望单】第 {attempt}/3 轮未找到入口（"
@@ -315,7 +321,7 @@ def _ensure_panel():
             flow_return_main()
         time.sleep(1.0)
     if entry_pos is None:
-        log("【家园愿望单】3 轮共约 15 秒都没找到愿望单入口，任务终止")
+        log("【家园愿望单】3 轮仍未找到愿望单入口，任务终止")
         return False
     _click_once(entry_pos, SETTLE_DELAY)
     log("【家园愿望单】已点击愿望单入口")

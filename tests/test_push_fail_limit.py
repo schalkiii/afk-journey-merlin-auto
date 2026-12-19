@@ -33,8 +33,12 @@ def test_success_resets_failure_counter(monkeypatch):
     assert flow.consecutive_failures == 0
 
 
-def test_end_result_page_click_swallowed_falls_back_to_back_arrow(monkeypatch):
-    """end(k) 首次点击被吞（结果页仍在）时，用返回箭头退出结果页再确认模式入口。"""
+def test_end_result_page_click_swallowed_is_reclicked(monkeypatch):
+    """end(k) 首次点击被吞（结果页仍在）时先补点同一个「结束」，而不是直接判失败。
+
+    2026-12-17 实机：点了「结束」但「自动战斗结束」弹窗原地不动，旧实现的兜底是
+    左下角返回箭头——弹窗上没有那个箭头，落空后整项失败。补点是这类吞点击的既有解法。
+    """
     flow = push.PushFlow(max_consecutive_failures=5)
     clicked = []
 
@@ -42,15 +46,34 @@ def test_end_result_page_click_swallowed_falls_back_to_back_arrow(monkeypatch):
         clicked.append(action_name)
         return True
 
-    # 第一次等入口超时（还在结果页），兜底返回箭头后才出现入口
+    # 第一次等入口超时（结果页仍在），补点「结束」后才出现入口
     entry_results = iter([None, "entry.png"])
     monkeypatch.setattr(push, "wait_and_click", _fake_click)
     monkeypatch.setattr(push, "find_center_silent", lambda *args, **kwargs: (800, 225))
     monkeypatch.setattr(flow, "_wait_for_entry", lambda *args, **kwargs: next(entry_results))
 
     assert flow._st_on_end() == push.STATE_NEED_ENTRY
-    assert clicked == ["end(k)_click", "exit(j)_end"]
+    assert clicked == ["end(k)_click", "end(k)_retry1"]
     assert flow.consecutive_failures == 0
+
+
+def test_end_retry_exhausted_falls_back_to_back_arrow(monkeypatch):
+    """补点两次「结束」仍无效、结果页还在时，才退回返回箭头兜底。"""
+    flow = push.PushFlow(max_consecutive_failures=5)
+    clicked = []
+
+    def _fake_click(template_path, action_name, *args, **kwargs):
+        clicked.append(action_name)
+        return True
+
+    # 前三次等入口都超时（点击 + 两次补点），返回箭头兜底后才出现入口
+    entry_results = iter([None, None, None, "entry.png"])
+    monkeypatch.setattr(push, "wait_and_click", _fake_click)
+    monkeypatch.setattr(push, "find_center_silent", lambda *args, **kwargs: (800, 225))
+    monkeypatch.setattr(flow, "_wait_for_entry", lambda *args, **kwargs: next(entry_results))
+
+    assert flow._st_on_end() == push.STATE_NEED_ENTRY
+    assert clicked == ["end(k)_click", "end(k)_retry1", "end(k)_retry2", "exit(j)_end"]
 
 
 def test_end_gives_up_when_result_page_already_left(monkeypatch):

@@ -524,6 +524,26 @@ def _finish_without_fight(outcome, completed_count):
     return True
 
 
+def _wait_battle_or_hint(with_buy_hint=True, timeout=30.0, retry_after=12.0):
+    """等战斗界面（必要时含购买提示）；挑战按钮还在屏上说明点击被吞，补点一次再等。
+
+    2026-12-17 实机：08:04:24 点「挑战」后 30 秒里既没有战斗界面也没有购买提示，
+    整项判失败；失败现场仍停在迷梦主界面、挑战按钮就在原处——与普竞 11-08「点战斗
+    被窗口激活吞掉」同因。补点后继续等，总等待时长不变（retry_after + 剩余）。
+    """
+    templates = [(tpl_zhandou, "zhandou"), (tpl_tiaoguozhandou, "tiaoguozhandou")]
+    if with_buy_hint:
+        templates.append((tpl_goumaimimeng, "goumaimimeng"))
+    hit = wait_for_any(templates, threshold=0.8, timeout=retry_after, interval=1.0)
+    if hit is None and find_center_silent(tpl_tiaozhan, 0.8, timeout=0):
+        print("【迷梦之域】点挑战后未出现战斗界面，挑战按钮仍在，补点一次。")
+        wait_and_click(tpl_tiaozhan, "tiaozhan(补点)", 0.8)
+        random_sleep()
+        hit = wait_for_any(templates, threshold=0.8,
+                           timeout=max(0.0, timeout - retry_after), interval=1.0)
+    return hit
+
+
 def flow_mimengzhiyu(challenge_count=None, auto_configure_lineup=False,
                      claim_reward=True, rotate_lineup=True):
     """
@@ -632,12 +652,7 @@ def flow_mimengzhiyu(challenge_count=None, auto_configure_lineup=False,
         random_sleep()
 
         # 4. 等待出现战斗界面或购买提示
-        hit = wait_for_any(
-            [(tpl_zhandou, "zhandou"), (tpl_tiaoguozhandou, "tiaoguozhandou"), (tpl_goumaimimeng, "goumaimimeng")],
-            threshold=0.8,
-            timeout=30.0,
-            interval=1.0,
-        )
+        hit = _wait_battle_or_hint()
 
         if hit is None:
             if completed_count > 0:
@@ -685,12 +700,7 @@ def flow_mimengzhiyu(challenge_count=None, auto_configure_lineup=False,
             random_sleep()
 
             # 等待战斗界面
-            if not wait_for_any(
-                [(tpl_zhandou, "zhandou"), (tpl_tiaoguozhandou, "tiaoguozhandou")],
-                threshold=0.8,
-                timeout=30.0,
-                interval=1.0,
-            ):
+            if not _wait_battle_or_hint(with_buy_hint=False):
                 if completed_count > 0:
                     print(f"【迷梦之域】已完成 {completed_count} 次挑战，购票后未出现战斗界面，按完成收尾。")
                     LAST_STOP_REASON = "completed"

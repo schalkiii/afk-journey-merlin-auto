@@ -33,6 +33,9 @@ exe = EXE(
     a.datas,
     [],
     name='goldenhandmaidens',
+    # 程序图标取自游戏本体（D:\剑与远征：启程\AFKJourney Game\game\AFK Journey.exe 的
+    # 256×256 图标资源），小尺寸用同图等比缩小补 DIB（16/32/48/64/128），见 README「打包」。
+    icon='goldenhandmaidens.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

@@ -10,6 +10,7 @@ import time
 from common import (
     at_main_interface,
     click_and_confirm,
+    dismiss_popup,
     find_center_silent,
     get_template_path,
     is_loading_screen,
@@ -45,6 +46,8 @@ tpl_nvshentahuiji = get_template_path("nvshentahuiji.png")
 tpl_jingzhihuiji = get_template_path("jingzhihuiji.png")
 # 部分层数会在「开始挑战」位置显示「一键碾压」，点击后直接结算本层
 tpl_yijiannianya = get_template_path("yijiannianya.png")
+# 战斗失败弹窗（2026-12-11 现场 fail 0.905）：只有「点击空白处关闭」，没有 exit / exitck
+tpl_fail = get_template_path("fail.png")
 
 # 一场战斗最长等待时间（秒）
 MAX_BATTLE_TIME = 180
@@ -145,6 +148,15 @@ def do_saodang_and_exit():
     """
     
     # 1. 点击 nvshentasaodang 扫荡
+    # 2026-12-10/11 实机：本层挑战失败后会停在层页（有挑战 / 一键碾压、没有扫荡），
+    # `_back_to_tower_page` 看到挑战按钮就认为「已是女神塔页面」，于是 15 秒找不到扫荡
+    # 判失败。停在层页时先退回上一层（塔主页才有扫荡入口）。
+    if (find_center_silent(tpl_nvshentasaodang, 0.8, timeout=0) is None
+            and (find_center_silent(tpl_nvshentiaozhan, 0.8) is not None
+                 or _yijiannianya_visible() is not None)):
+        print("当前在层页（无扫荡按钮），先返回上一层再找扫荡。")
+        wait_and_click(tpl_exit, "exit(层页)", 0.8, timeout=3.0)
+        random_sleep()
     if not wait_and_click(tpl_nvshentasaodang, "nvshentasaodang", 0.8):
         print("点击 nvshentasaodang 失败")
         return False
@@ -300,6 +312,18 @@ def _back_to_tower_page(max_attempts=3):
         return True
 
     for attempt in range(1, max_attempts + 1):
+        # 2026-12-11 实机：本层挑战失败后会弹「战斗失败」页——它只有「点击空白处关闭」，
+        # 没有任何 exit / exitck；旧实现照着 exit/exitck 连点 3 轮全落空，最后判
+        # 「登顶后未能回到女神塔页面，无法执行扫荡」（12-07~12-12 同类失败 5 次）。
+        # 先关掉它，再看回到哪一页。
+        if find_center_silent(tpl_fail, 0.8, timeout=0) is not None:
+            print("检测到「战斗失败」弹窗，点击空白处关闭。")
+            dismiss_popup()
+            random_sleep()
+            if _wait_tower_page(4.0):
+                return True
+            continue
+
         # 已经在玩法目录 / 主界面：直接重进。此时再点 exit 会把界面退到更外层
         # （2026-11-24 实机就是在目录页连点 exit/exitck，越退越远）。
         if (find_center_silent(tpl_catalog_title, 0.8, timeout=0) is not None

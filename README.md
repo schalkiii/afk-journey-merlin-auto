@@ -469,6 +469,7 @@ build.ps1                 统一构建入口：build / check / clean（pwsh 7 �
 hooks/                    提交/推送门禁模板（cp hooks/pre-commit hooks/pre-push .git/hooks/）
 .ruff_baseline            ruff 存量基线（每行 `文件=条数`，由 build.ps1 check 消费）
 launch_game.py            命令行启动游戏并可联动启动本项目脚本（新增）
+goldenhandmaidens.ico     程序图标：取自游戏本体（AFK Journey.exe 的 256×256 图标资源 + 同图缩小的 16/32/48/64/128），spec 的 icon= 引用
 templates/                界面模板图片
 doc/                      规范与方法学：
   doc/TEMPLATE-AUTHORING.md        模板采集与标定规范（新增/替换模板前必读）

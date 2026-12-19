@@ -985,9 +985,18 @@ class PushFlow:
             print("点击 end(k) 失败，退出推图。")
             return self._done(False)
         if not self._wait_for_entry(timeout=10.0):
-            # 结果页仍在说明点击没生效（窗口激活吞点击/页面动画未结束）；
-            # 用左下角返回箭头兜底退出结果页，再确认模式入口。
-            if find_center_silent(tpl_end, 0.8, timeout=1.0):
+            # 2026-12-17 实机：「自动战斗结束 / 通过1关」弹窗点了「结束」没生效（现场
+            # 未动分毫），旧实现只拿左下角返回箭头兜底——这个弹窗上根本没有返回箭头，
+            # 必落空后整项判失败（长跑 1010 秒的成果被一次吞点击吃掉）。先对同一个「结束」
+            # 补点（补点两次），仍不行再退回原来的返回箭头兜底。
+            for retry in range(1, 3):
+                if not find_center_silent(tpl_end, 0.8, timeout=1.0):
+                    break
+                print(f"end(k) 后结果页仍在，补点「结束」（第 {retry} 次）。")
+                wait_and_click(tpl_end, f"end(k)_retry{retry}", 0.8, timeout=2.0)
+                if self._wait_for_entry(timeout=10.0):
+                    return STATE_NEED_ENTRY
+            if find_center_silent(tpl_end, 0.8, timeout=0.0):
                 print("end(k) 后未确认入口且结果页仍在，尝试返回箭头兜底。")
                 wait_and_click(tpl_exit, "exit(j)_end", 0.8, timeout=3.0)
                 if self._wait_for_entry(timeout=10.0):

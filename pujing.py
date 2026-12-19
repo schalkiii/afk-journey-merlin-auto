@@ -26,6 +26,9 @@ tpl_kaishitiaozhan    = get_template_path("kaishitiaozhan.png")
 tpl_pujingjixutiaozhan = get_template_path("pujingjixutiaozhan.png")
 tpl_pujingzhandou     = get_template_path("pujingzhandou.png")
 tpl_zhandou           = get_template_path("zhandou.png")
+# 「选择对手」页上「挑战他！」按钮的两种文字样式（兜底定位用，见 _find_choice_page_battle_btn）
+tpl_choice_tiaozhan   = get_template_path("tiaozhan.png")
+tpl_choice_dianfeng   = get_template_path("dianfengtiaozhan.png")
 
 tpl_tiaoguo           = get_template_path("tiaoguo.png")
 tpl_pujingjieshu      = get_template_path("pujingjieshu.png")
@@ -126,6 +129,20 @@ def wait_for_any(templates, threshold=0.8, timeout=MAX_BATTLE_TIME, interval=0.5
         time.sleep(interval)
 
 # 查找多个匹配中最左边且最下面的一个
+def _find_choice_page_battle_btn(threshold=0.8):
+    """「选择对手」页上「挑战他！」按钮的当前坐标；不在该页返回 None。
+
+    2026-12-17 实机：点「挑战他」后 15 秒没出现「战斗」，失败现场仍停在选择对手页，
+    `tiaozhan` 0.832 / `dianfengtiaozhan` 0.945 都能命中，而用来点它的
+    `pujingzhandou`（按钮里的 ⚔ 图标）已匹配不到（0.60 以下）。用文字模板兜底定位。
+    """
+    for template_path in (tpl_choice_dianfeng, tpl_choice_tiaozhan):
+        pos = find_center_silent(template_path, threshold)
+        if pos:
+            return pos
+    return None
+
+
 def find_leftmost(templates, threshold=0.8):
     """
     查找多个模板中最左边（x坐标最小）且最下面（y坐标最大）的一个
@@ -370,8 +387,18 @@ def execute_battle_flow(battle_tpl, battle_name, battle_pos):
             zhandou_clicked = True
             break
         if find_center_silent(battle_tpl, 0.8) is None:
-            print("战斗按钮已消失，界面可能已切换，不再补点。")
-            break
+            # 2026-12-17 实机：挑战点过之后「战斗」始终没出现，失败现场却仍停在
+            # 「选择对手」页——「挑战他！」按钮在（tiaozhan 0.832），只是用来定位的
+            # pujingzhandou（按钮内 ⚔ 图标）匹配不到了。按文字模板重新定位后再点一次。
+            choice_pos = _find_choice_page_battle_btn()
+            if choice_pos is None:
+                print("战斗按钮已消失，界面可能已切换，不再补点。")
+                break
+            battle_pos = choice_pos
+            print("战斗按钮图标已消失但仍在选择对手页，按「挑战他」重新定位补点。")
+            send_coord(battle_pos[0], battle_pos[1])
+            random_sleep()
+            continue
         print("zhandou 未出现且战斗按钮仍在，补点一次。")
         send_coord(battle_pos[0], battle_pos[1])
         random_sleep()
