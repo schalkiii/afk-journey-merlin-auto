@@ -123,6 +123,11 @@ def _wait_for_start(start_path, yuekajiangli_path, libao_path, timeout=START_WAI
         if _find(get_template_path("dianjikongbaichuguanbi.png")):
             log("检测到可交互弹窗（已越过开始界面），转弹窗清理")
             return True
+        # 2026-12-27 实机：自动登录后直接弹「魔潮退散」活动奖励弹窗，只有「收获奖励」
+        # 按钮，没有开始界面/主界面/空白关闭提示；旧实现白等 180 秒判登录失败。
+        if _find(get_template_path("shouhuojiangli.png")):
+            log("检测到活动奖励弹窗（已越过开始界面），转弹窗清理")
+            return True
         now = time.time()
         if now - last_note >= 15.0:
             last_note = now
@@ -131,14 +136,17 @@ def _wait_for_start(start_path, yuekajiangli_path, libao_path, timeout=START_WAI
     return False
 
 
-def _dismiss_popups(yuekajiangli_path, libao_path, tuichulibao_path, idle_timeout=POPUP_IDLE_TIMEOUT):
-    """循环点击月卡奖励、礼包与通用「点击空白处关闭」弹窗，直到连续 idle_timeout 秒无弹窗。
+def _dismiss_popups(yuekajiangli_path, libao_path, tuichulibao_path,
+                    idle_timeout=POPUP_IDLE_TIMEOUT, shouhuojiangli_path=None):
+    """循环点击月卡奖励、礼包、活动奖励与通用「点击空白处关闭」弹窗，直到连续 idle_timeout 秒无弹窗。
 
     轮数上限 `POPUP_MAX_ROUNDS`：正常冷启动弹窗 3-8 个，30 轮足够；一旦某个弹窗
     点不掉（模板与画面错位、奖励动画卡住），没有上限就会在这里无限循环，
     表现是「登录任务一直不结束」而不是「报错」——比直接失败更难诊断。
     """
     hint_path = get_template_path("dianjikongbaichuguanbi.png")
+    if shouhuojiangli_path is None:
+        shouhuojiangli_path = get_template_path("shouhuojiangli.png")
     last_seen = time.time()
     rounds = 0
     while True:
@@ -154,6 +162,12 @@ def _dismiss_popups(yuekajiangli_path, libao_path, tuichulibao_path, idle_timeou
             # 礼包弹窗的关闭按钮是 tuichulibao 模板，而非 libao 本身
             wait_and_click(tuichulibao_path, "tuichulibao")
             time.sleep(2)
+            last_seen = time.time()
+            rounds += 1
+        elif _find(shouhuojiangli_path):
+            # 活动结算弹窗（如「魔潮退散」）只有「收获奖励」，点它领奖并关闭
+            wait_and_click(shouhuojiangli_path, "shouhuojiangli(活动奖励)")
+            time.sleep(1.5)
             last_seen = time.time()
             rounds += 1
         elif _find(hint_path):

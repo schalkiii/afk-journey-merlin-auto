@@ -108,6 +108,15 @@
   特效正好压在文字上，`wanfamulu` 从 0.885 掉到 0.679（<0.7），补点重新匹配永远失败。
   补点应直接用首次命中坐标（`open_wanfamulu` 已改为记住坐标），并用「是否已离开主界面」
   判断面板是否其实已经打开。
+- **点击点被 Windows 浮窗占用时，先让浮窗失焦**：2026-12-26 实机，
+  `TaskbarExtendedUIFlyout`（任务栏隐藏图标浮层，topmost）盖住底部栏，`SetForegroundWindow`
+  关不掉它；`send_coord` 现在会点一下游戏标题栏（非客户区，不触发游戏操作）让浮窗失焦，
+  再重试目标。日志必须带遮挡窗口的**类名 / PID**——只打标题时，无标题浮窗（12-24 现场）
+  完全查不到是谁。
+- **自动登录后可能直接落在活动奖励页**：2026-12-27「魔潮退散」只有「收获奖励」按钮，
+  没有 start / 主界面 / 空白关闭提示。`GAME_READY_MARKERS`、`_wait_for_start`、
+  `_dismiss_popups` 与 `recover_to_main_interface` 都必须能识别它，否则登录白等 270 秒，
+  后面 3 项任务跳过并熔断整轮。
 - **模板搜索区域**：`find_center` / `find_center_silent` / `wait_and_click` 支持
   `region`（整屏绝对坐标）与 `client_region`（客户区相对坐标，两者互斥）。底部导航 /
   底部页签这类位置固定的目标优先用 `common.BOTTOM_BAR_CLIENT_REGION`（按 1600×900

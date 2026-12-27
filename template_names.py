@@ -74,6 +74,7 @@ TEMPLATE_CN = {
     'jieshetiaozhan': '结社挑战',
     'jieshezhanxian': '结社战线',
     'jieshezhanxianbiaoti': '结社战线标题',
+    'jiesuanfanhui': '结算返回',
     'jingzhihuiji': '竞技回击',
     'jixutiaozhan': '继续挑战',
     'kaishiduanzao': '开始锻造',

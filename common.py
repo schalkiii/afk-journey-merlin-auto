@@ -1008,6 +1008,30 @@ def _window_title(hwnd):
         return ""
 
 
+def _window_class_name(hwnd):
+    """遮挡窗口的类名；标题为空时（12-24 无标题浮窗）靠它定位是谁。"""
+    if not hwnd:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(128)
+        ctypes.windll.user32.GetClassNameW(hwnd, buf, 128)
+        return buf.value
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return ""
+
+
+def _window_pid(hwnd):
+    """遮挡窗口所属进程 PID；配合类名判断是任务栏、输入法还是别的程序。"""
+    if not hwnd:
+        return 0
+    try:
+        pid = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value)
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return 0
+
+
 def point_owned_by_game(x, y):
     """点击点是否真的落在游戏窗口上（被浮窗/对话框盖住时返回 False）。"""
     hwnd = find_game_window()
@@ -1303,6 +1327,7 @@ def recover_to_main_interface(max_tries=8):
 
     依次尝试点击「点击空白处关闭」(dianjikongbaichuguanbi)、tuichulibao（退出礼包）、
     exitck、exit（返回上一层），逐层从卡住处退出，直到 `at_main_interface()` 成立。
+    2026-12-27 起还会先处理活动奖励弹窗（「收获奖励」）与带左下返回箭头的结算页。
     「巅峰联赛」活动介绍页没有关闭按钮，单独用「点卡片外空白 → 点进入按钮」处理。
     无任何退出按钮时点击屏幕空白处兜底。供 wait_and_click 的兜底恢复与
     任务切换前的 ensure_main_interface 复用，避免把游戏停在中间界面导致后续任务卡死。
@@ -1316,6 +1341,8 @@ def recover_to_main_interface(max_tries=8):
     tpl_xuyuan_tuichu = get_template_path("xuyuantuichu.png")
     tpl_zhandou_jieduan = get_template_path("chakanzhandoujieguo.png")
     tpl_shijie = get_template_path("shijie.png")
+    tpl_shouhuo = get_template_path("shouhuojiangli.png")
+    tpl_jiesuanfanhui = get_template_path("jiesuanfanhui.png")
     # 退出按钮尝试顺序：先关弹窗（空白关闭 / 退出礼包 / 许愿活动「退出」/ exitck），再返回上一层
     # 2026-11-23 实机：家园「许愿」活动页盖住主界面且没有任何 exit/exitck 模板，
     # 旧列表全落空后 20 秒判「没有可用的退出入口」，连续 3 项被跳过并触发熔断。
@@ -1334,6 +1361,20 @@ def recover_to_main_interface(max_tries=8):
             blank_seen = True
             log("画面接近全黑（可能已锁屏 / 显示器休眠 / 游戏加载中），等待画面恢复…")
             time.sleep(3.0)
+            continue
+        # 2026-12-27 实机：新活动「魔潮退散」结算弹窗只有「收获奖励」按钮，没有
+        # exit/exitck/点击空白处关闭；登录与后续 3 项任务都被它挡住并触发熔断。
+        # 先领奖再继续，不要点空白（可能把奖励弹窗直接关掉、奖励丢失）。
+        pos_shouhuo = find_center_silent(tpl_shouhuo, 0.8, timeout=0)
+        if pos_shouhuo:
+            log("检测到活动奖励弹窗，点击「收获奖励」。")
+            click_position(pos_shouhuo, wait=1.5, twice=False)
+            continue
+        # 2026-12-24 实机：女神塔「战斗胜利」结算页没有 exit/exitck，只有左下角返回箭头。
+        pos_jiesuan = find_center_silent(tpl_jiesuanfanhui, 0.8, timeout=0)
+        if pos_jiesuan:
+            log("检测到结算页，点击左下角返回。")
+            click_position(pos_jiesuan, wait=1.5, twice=False)
             continue
         # 翻翻乐「触发事件-灵魂石种族许愿」选择页：既没有返回箭头也没有空白关闭提示，
         # 只能从四个阵营选项里选一个才能离开（2026-11-18 实测把它留在屏上，拖垮了
@@ -1583,10 +1624,64 @@ def _read_cursor_pos():
     return None
 
 
+def _work_area_rect():
+    """主屏工作区 (left, top, right, bottom)，不含任务栏；取不到返回 None。"""
+    try:
+        rect = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right, rect.bottom
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        pass
+    return None
+
+
+def _safe_cursor_point():
+    """光标归还的安全落点：优先游戏标题栏，其次客户区中心；没有游戏窗口返回 None。
+
+    2026-12-26 实机：把光标还原到原位置（可能停在任务栏托盘上）会让 Windows 重新
+    弹出隐藏图标浮层，盖住游戏底部栏后所有点击都被拒绝。归还时避开任务栏区域。
+    """
+    hwnd = find_game_window()
+    if hwnd is None:
+        return None
+    try:
+        rect = wintypes.RECT()
+        if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return None
+        client = _client_rect_of(hwnd)
+        if not client:
+            return None
+        cx, cy, cw, ch = client
+        title_h = cy - rect.top
+        if title_h >= 12:
+            return cx + cw // 2, rect.top + title_h // 2
+        return cx + cw // 2, cy + ch // 2
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return None
+
+
+def _cursor_restore_target(pos):
+    """计算光标归还点：原位置在任务栏/工作区外时换到安全点，避免重新触发任务栏浮层。"""
+    if not pos:
+        return pos
+    work = _work_area_rect()
+    if work:
+        left, top, right, bottom = work
+        inside = left <= pos[0] < right and top <= pos[1] < bottom
+        if not inside:
+            return _safe_cursor_point() or ((left + right) // 2, (top + bottom) // 2)
+    return pos
+
+
 def _restore_cursor_pos(pos):
     """把光标放回 pos。调用方需先等点击器完成移动，否则会被它再次覆盖。"""
-    if pos:
-        ctypes.windll.user32.SetCursorPos(int(pos[0]), int(pos[1]))
+    if not pos:
+        return
+    target = _cursor_restore_target(pos)
+    try:
+        ctypes.windll.user32.SetCursorPos(int(target[0]), int(target[1]))
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        pass
 
 
 def is_process_elevated():
@@ -1658,13 +1753,20 @@ def send_coord(x, y):
         log("前台锁未解开，已用标题栏点击激活窗口后再点目标")
     if not point_owned_by_game(x, y):
         root = _window_root_at(x, y)
-        log(f"点击点被其它窗口遮挡：({x},{y}) 属于「{_window_title(root)}」，尝试切回游戏前台")
+        # 只打标题时，无标题浮窗（12-24 现场）完全查不到是谁；补类名/PID 便于定位。
+        log(f"点击点被其它窗口遮挡：({x},{y}) 属于「{_window_title(root)}」"
+            f" class={_window_class_name(root)} pid={_window_pid(root)}，尝试切回游戏前台")
         # 遮挡时直接点会把鼠标事件送给别的程序（2026-11-18 实机：repeat 点落到了
         # Docker Desktop 的 Dashboard 上，游戏毫无反应、整条推图流程误判失败）。
         # 先重新激活游戏；仍然被盖住就跳过这一次点击，让调用方的等待/重试接管。
         hwnd = find_game_window()
         if hwnd is not None:
             _activate_game_window(hwnd)
+            time.sleep(0.2)
+        if not point_owned_by_game(x, y) and _click_title_bar():
+            # 2026-12-26 实机：Windows 任务栏隐藏图标弹出层（TaskbarExtendedUIFlyout）
+            # 是 topmost 窗口，SetForegroundWindow 关不掉它，底部栏所有点击都被拒绝。
+            # 点一下游戏标题栏（非客户区，不触发游戏操作）让浮窗失焦关闭，再重试一次。
             time.sleep(0.3)
         if not point_owned_by_game(x, y):
             log("切前台后点击点仍被其它窗口占用，跳过本次点击（避免误点其它程序）")
@@ -1844,13 +1946,15 @@ GAME_READY_POLL = 1.0
 CLIENT_SIZE_TOLERANCE = 8
 
 # 「游戏本体已经可以操作」的正向标志：只要命中任意一个，就说明已经越过资源校验/加载。
-# 覆盖四种合法落点：开始界面、主界面 HUD、以及两类只可能出现在可交互弹窗上的元素。
+# 覆盖五种合法落点：开始界面、主界面 HUD、两类可交互弹窗，以及自动登录后直接弹出的
+# 活动奖励弹窗（2026-12-27「魔潮退散」｜按钮「收获奖励」，否则会被误判成加载中）。
 GAME_READY_MARKERS = (
     ("开始界面", "start.png"),
     ("主界面", "wanfamulu.png"),
     ("可交互弹窗", "dianjikongbaichuguanbi.png"),
     ("月卡奖励", "yuekajiangli.png"),
     ("礼包弹窗", "libao.png"),
+    ("活动奖励弹窗", "shouhuojiangli.png"),
 )
 
 
