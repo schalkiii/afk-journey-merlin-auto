@@ -390,6 +390,13 @@ Python 发出去会被 UIPI 静默拦截——现象是「滚了 3 次列表纹�
 改指 `dist/goldenhandmaidens.exe`，根目录 exe 删除，且 `build` 每次会主动清掉根目录
 同名残留。`build.ps1 clean` 也不再删除 `dist/`（它现在是唯一成品目录，不是缓存）。
 
+2026-12-27 事故：GUI 还在运行时覆盖了 `dist/goldenhandmaidens.exe`。旧进程的
+`sys.executable` 仍是同一路径，懒加载 `fanfanle` 等首次用到的模块时按**旧 PYZ 偏移**
+去读**新 exe**，抛 `zlib.error: Error -3 while decompressing data: incorrect header check`
+——已导入的模块照常工作，所以日志表现为「前面十几项正常，某一项之后每个任务 1~2 秒全失败」。
+现在 `build.ps1 build` 检测到 `goldenhandmaidens` 进程就**拒绝打包**；这个错误一旦出现，
+不必查模板与界面，关掉 GUI 启动新包即可。
+
 五条纪律：
 
 1. **只走** `pwsh -NoProfile -File build.ps1 build -Python <Python3.13 解释器>`

@@ -141,6 +141,17 @@ function Invoke-BuildTarget {
         $script:ExitCode = 1
         return
     }
+    # 2026-12-27 事故：GUI 还在跑时覆盖 dist\goldenhandmaidens.exe，旧进程延迟导入
+    # 会按旧 PYZ 偏移去读新 exe，抛 zlib.error: incorrect header check；翻翻乐之后
+    # 每个需要新 import 的任务都在 1~2 秒内失败。打包前必须确认 GUI 已关闭。
+    $running = @(Get-Process -Name 'goldenhandmaidens' -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        $pids = ($running | ForEach-Object { $_.Id }) -join ', '
+        Write-Output "[build] 检测到 goldenhandmaidens.exe 正在运行（PID: $pids），拒绝打包。"
+        Write-Output '[build] 运行中覆盖 exe 会让旧进程延迟导入读到新包，报 zlib incorrect header check；请先关闭 GUI。'
+        $script:ExitCode = 1
+        return
+    }
     # 成品统一在 dist/：桌面快捷方式也指向 dist/goldenhandmaidens.exe。
     # 2026-11-13 事故：旧版用 --distpath . 把成品写根目录，某次直接调 PyInstaller
     # 只更新了 dist/，用户双击的根目录包却静默停留在旧版。现在只认 dist/ 一个产物，

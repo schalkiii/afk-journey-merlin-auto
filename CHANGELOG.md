@@ -381,6 +381,13 @@
 - **门禁与成品**：`build.ps1 check` **545 passed**、ruff 基线一致、markdownlint 零 error；
   `dist/goldenhandmaidens.exe` 重新打包（2026-12-27 11:13:18，83,162,013 字节，
   SHA256 `3925A2FC…`）。
+- **12-27 11:15 事故（流程问题，非代码缺陷）：打包时 GUI 仍在运行**。旧进程（12-19 包）
+  被覆盖 `dist/goldenhandmaidens.exe` 后，懒加载 `fanfanle` 等首次用到的模块时按旧 PYZ
+  偏移去读新 exe，抛 `zlib.error: Error -3 while decompressing data: incorrect header
+  check`；已导入过的模块不受影响，所以前 14 项正常，翻翻乐之后 推图 / 家园愿望单 /
+  幻灵推图 / 循环推图 每项 1~2 秒即失败。修复：`build.ps1 build` 检测 `goldenhandmaidens`
+  进程，存在即拒绝打包并提示先关闭 GUI；用同名假进程实测退出码 1、dist 成品时间戳不变，
+  无进程时照常走 PyInstaller。新 exe 本身完好，关闭旧 GUI 后直接启动即可。
 
 #### 2026-12-19 近期失败复盘（12-07 ~ 12-18）：五处吞点击 / 卡弹窗 / 逻辑丢成功 + exe 图标换游戏图标
 

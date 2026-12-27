@@ -128,6 +128,9 @@ Don't checklist all four every time — pick the one most relevant to the change
   `--distpath dist`，打包后校验「dist 有成品」并在根目录仍有同名 exe 时**告警**（不自动删：
   环境的删除守卫会拦截，导致整次 build 假失败）。直接调 PyInstaller 或把产物
   放根目录都会造成「已修复的代码在实机上不生效」。详见 `doc/LIVE-DEBUGGING.md` §10。
+- **打包前必须关闭 GUI**：`build.ps1 build` 会检测 `goldenhandmaidens` 进程并**拒绝打包**
+  （2026-12-27 事故：运行中覆盖 exe，旧进程懒加载新 import 时按旧 PYZ 偏移读新包，
+  抛 `zlib.error: incorrect header check`，翻翻乐之后所有任务 1~2 秒全失败）。
 - **增量构建会静默复用旧包**：PyInstaller 的 `.toc` 缓存按 mtime 判新旧，源码改动时间早于
   `.toc` 时直接跳过重建（表现：build 只跑 5 秒就 Complete，成品时间戳还是上一次的）。
   所以打包前先删 `dist/goldenhandmaidens.exe` 强制重建，完成后再核一次时间戳。
