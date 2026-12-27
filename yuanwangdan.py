@@ -91,7 +91,9 @@ MATCH_THRESHOLD = 0.8
 # 标题中心 (418,31)，进度礼盒中心 (486,56)，偏移为 (68,25)。
 GIFT_CLICK_OFFSET = (68, 25)
 GIFT_THRESHOLD = 0.85
-MAX_ORDERS = 20           # 单次任务最多交付订单数，防止无限刷单
+# 单次任务最多交付 30 单：订单星数有波动（12-13 实跑 17 单即满 70 星；12-27 两次
+# 跑满 20 单仍未满），20 单会在「星星未满」时提前收工、拿不到最高档；30 单留出余量。
+MAX_ORDERS = 30           # 单次任务最多交付订单数，防止无限刷单
 MAX_CRAFTS = 5            # 单次任务最多制作次数，防止资源误消耗失控
 MAX_CLAIMS = 10           # 单次任务最多成功领奖次数（愿望单奖励档位逐级提升）
 MAX_IDLE_ROUNDS = 8       # 同一状态连续无变化的最大轮数，超限即判定卡死
@@ -487,13 +489,18 @@ def main():
         # 只在「进度可能刚变」时试，而不是每轮都试——礼盒常亮但无可领档位时，每轮白点一次
         # 既拖慢流程，也会把按「尝试次数」计的额度提前耗光，导致后面真解锁的档位领不到。
         if claim_due and claims < MAX_CLAIMS:
-            claim_due = False
             label_pos = _find(tpl_label)
-            if label_pos is not None and _claim_reward(label_pos):
-                claims += 1
-                idle_rounds = 0
-                last_state = None
-                continue
+            if label_pos is not None:
+                # 只有真正尝试过才消耗本次机会：交付后的下一轮，结算弹窗常把左上角标题
+                # 压暗到 0.43~0.50（实测），此时若把 claim_due 置 False，这一单点亮的
+                # 档位就再也领不到，直到下一单的弹窗时序恰好对得上（12-27 日志：20 单
+                # 交付、0 次领取）。标题不可见时保留 claim_due，等结算关掉后再试。
+                claim_due = False
+                if _claim_reward(label_pos):
+                    claims += 1
+                    idle_rounds = 0
+                    last_state = None
+                    continue
 
         # 今日星星已满 70/70：这才是真·完成线，继续交付只烧材料不涨进度。
         # 放在试领之后，保证「最后一档奖励刚点亮」时至少先领一次再收工。
@@ -575,6 +582,13 @@ def main():
         if _find(tpl_result) is None and _find(tpl_close_popup) is None:
             break
         _close_by_blank_hint()
+
+    # 最后一单点亮的档位可能正好赶上结算弹窗遮挡：claim_due 仍为 True 说明那次试领
+    # 一次都没真正执行过，结算关掉后礼盒恢复可点，这里补领一次再收工。
+    if claim_due and claims < MAX_CLAIMS:
+        label_pos = _find(tpl_label, timeout=2)
+        if label_pos is not None and _claim_reward(label_pos):
+            claims += 1
 
     # 收尾：家园视图下「玩法目录」按钮可能认不出（2026-11-12 实测 0.5；2026-11-30
     # 的家园全景是 0.887——不同镜头差异很大），旧版 recover 在这里会空转十余秒。

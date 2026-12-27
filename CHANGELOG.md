@@ -375,19 +375,30 @@
   退出模板，3 项跳过熔断。修复：新增 `templates/jiesuanfanhui.png`（自匹配 1.000、
   主界面 0.351），`recover_to_main_interface` 识别并点左下返回；光标归还避开任务栏
   （原位置在工作区外时改还到游戏标题栏 / 客户区中心），避免光标停在托盘上重新触发浮层。
+- **12-27 家园愿望单：交付后的领奖时机被结算弹窗吞掉**。日志证据：最近两次运行都是
+  「交付 20 单、领取奖励 0 次、今日星星未满」，而 12-13 那次第 17 单交付后立刻领到。
+  根因：交付后的下一轮先试领，此时「完成愿望单」结算弹窗还盖着左上角「愿望单」标题
+  （模板被压暗到 0.43~0.50，实测），`xinyuandanbiaoti` 找不到，但 `claim_due` 已被
+  消耗，这一单点亮的档位就再也领不到。修复：标题不可见时**不消耗** `claim_due`，等
+  结算关掉后再试；收尾关掉结算后再补领一次（仅当最后一次机会从未真正执行）。同时
+  单次订单上限 20 → 30：20 单约 60 星，覆盖不到 70/70 的最高档。
+- **用例**：`tests/test_yuanwangdan_main.py` 新增 2 条（结算压暗标题后补领、收尾补领）。
+  **负验证**：把 `claim_due` 改回「打开就消耗」→ 前者转红；删掉收尾补领 → 后者转红
+  （已还原）。
 - **用例**：新增 `tests/test_20261227_blocked_clicks_and_reward_popup.py`（7 条）。
   **负验证**：分别改坏奖励识别、标题栏重试、光标避让、start 奖励判据 → 4 条对应用例转红
   （已还原）。
-- **门禁与成品**：`build.ps1 check` **545 passed**、ruff 基线一致、markdownlint 零 error；
-  `dist/goldenhandmaidens.exe` 重新打包（2026-12-27 11:13:18，83,162,013 字节，
-  SHA256 `3925A2FC…`）。
+- **门禁与成品**：`build.ps1 check` **547 passed**、ruff 基线一致、markdownlint 零 error；
+  `dist/goldenhandmaidens.exe` 重新打包（2026-12-27 11:40:44，83,162,057 字节，
+  SHA256 `42D703E4…`；PyInstaller 明确按 `yuanwangdan.py` 变更重建 PYZ）。
 - **12-27 11:15 事故（流程问题，非代码缺陷）：打包时 GUI 仍在运行**。旧进程（12-19 包）
   被覆盖 `dist/goldenhandmaidens.exe` 后，懒加载 `fanfanle` 等首次用到的模块时按旧 PYZ
   偏移去读新 exe，抛 `zlib.error: Error -3 while decompressing data: incorrect header
   check`；已导入过的模块不受影响，所以前 14 项正常，翻翻乐之后 推图 / 家园愿望单 /
   幻灵推图 / 循环推图 每项 1~2 秒即失败。修复：`build.ps1 build` 检测 `goldenhandmaidens`
   进程，存在即拒绝打包并提示先关闭 GUI；用同名假进程实测退出码 1、dist 成品时间戳不变，
-  无进程时照常走 PyInstaller。新 exe 本身完好，关闭旧 GUI 后直接启动即可。
+  无进程时照常走 PyInstaller。事故时的 11:13:18 包本身完好（随后已被 11:40:44 的家园
+  愿望单修复版替换），关闭旧 GUI 直接启动新包即可。
 
 #### 2026-12-19 近期失败复盘（12-07 ~ 12-18）：五处吞点击 / 卡弹窗 / 逻辑丢成功 + exe 图标换游戏图标
 

@@ -4,7 +4,10 @@
 - 删掉 `claim_due` 只在交付后置位的逻辑（改成每轮都试），
   `test_main_tries_claim_only_at_start_and_after_delivery` 必须失败；
 - 把 idle 上限判断去掉，`test_main_exits_after_idle_rounds` 必须失败；
-- 把收尾的结算关闭循环删掉，`test_main_closes_leftover_result_dialog` 必须失败。
+- 把收尾的结算关闭循环删掉，`test_main_closes_leftover_result_dialog` 必须失败；
+- 把「标题不可见也消耗 claim_due」改回去（旧实现），
+  `test_claim_retried_after_result_dialog_covered_label` 必须失败；
+- 删掉收尾补领代码块，`test_claim_retried_at_exit_when_all_deliveries_blocked` 必须失败。
 """
 
 import types
@@ -120,3 +123,34 @@ def test_main_stops_when_craft_budget_exhausted(harness):
     assert ywd.main() is False
     assert harness.craft_calls == 1
     assert any("已达单次制作上限" in line for line in harness.logs)
+
+
+def test_claim_retried_after_result_dialog_covered_label(harness):
+    """结算弹窗压暗左上角标题时，本次试领机会不能被消耗：关掉弹窗后必须补领。"""
+    harness.state_holder = (ywd.STATE_RESULT, None)
+
+    def fake_close():
+        harness.close_hints.append(True)
+        # 结算关闭后「愿望单」标题恢复可见（弹窗在时实测只有 0.43~0.50）
+        harness.find_map[ywd.tpl_label] = (295, 125)
+
+    harness.monkeypatch.setattr(ywd, "_close_by_blank_hint", fake_close)
+
+    ywd.main()
+    assert len(harness.claim_calls) == 1, "标题被结算压住时不能把 claim_due 用掉"
+
+
+def test_claim_retried_at_exit_when_all_deliveries_blocked(harness):
+    """交付后标题一直被结算压着：收尾关掉结算后补领，不能带着未领档位收工。"""
+    harness.state_holder = (ywd.STATE_DELIVER, (3000, 800))
+    harness.find_map[ywd.tpl_result] = (2600, 200)
+
+    def fake_close():
+        harness.close_hints.append(True)
+        harness.find_map[ywd.tpl_label] = (295, 125)
+
+    harness.monkeypatch.setattr(ywd, "_close_by_blank_hint", fake_close)
+
+    ywd.main()
+    assert len(harness.clicks) == 3, "三单交付应各点一次「交付」"
+    assert len(harness.claim_calls) == 1, "收尾必须补领最后一次被结算挡掉的档位"
