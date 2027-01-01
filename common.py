@@ -1032,13 +1032,41 @@ def _window_pid(hwnd):
         return 0
 
 
+def _is_window_cloaked(hwnd):
+    """窗口是否被 DWM cloaked（遮蔽）：屏幕上不渲染，但窗口仍"可见"、参与 hit-test。
+
+    2027-01-01 实机：explorer.exe 的 `XamlExplorerHostIslandWindow` 以 cloaked 状态
+    停在屏幕中央整整 5.5 分钟——用户看到游戏在前台画面正常，`WindowFromPoint` 却
+    持续命中这个看不见的"幽灵窗口"，防误点保护拒掉所有点击（含三次点「开始」），
+    登录白等 182 秒判失败，后续 3 项连锁跳过熔断。它看不见，点标题栏失焦关闭的
+    兜底（12-26 TaskbarExtendedUIFlyout 方案）也对它无效——它本来就没有焦点可失。
+    DWMWA_CLOAKED：0=正常，1=挂起的 UWP 应用，2=shell 窗口（开始菜单等），
+    3=继承遮蔽。cloaked 窗口不渲染任何像素，物理上不可能挡住游戏，不算遮挡。
+    """
+    if not hwnd:
+        return False
+    try:
+        cloaked = wintypes.DWORD()
+        hr = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))  # DWMWA_CLOAKED
+        return hr == 0 and cloaked.value != 0
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return False
+
+
 def point_owned_by_game(x, y):
-    """点击点是否真的落在游戏窗口上（被浮窗/对话框盖住时返回 False）。"""
+    """点击点是否真的落在游戏窗口上（被浮窗/对话框盖住时返回 False）。
+
+    遮挡窗口是 cloaked（DWM 遮蔽、屏幕上不可见）时返回 True：它不渲染像素，
+    物理点击不会落在任何看得见的东西上，不应拒绝点击（01-01 幽灵窗口现场）。
+    """
     hwnd = find_game_window()
     if hwnd is None:
         return True
     root = _window_root_at(x, y)
-    return root is None or root == hwnd
+    if root is None or root == hwnd:
+        return True
+    return _is_window_cloaked(root)
 
 
 

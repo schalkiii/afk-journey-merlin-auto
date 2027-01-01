@@ -118,8 +118,9 @@ Don't checklist all four every time — pick the one most relevant to the change
   截图异常降级 / 巅峰补点批、2026-12-03 工程收尾（目录清理 / 审计 / hooks / 死代码）批、
   2026-12-06 定时启动残留停止标志批；2026-12-19 近期失败复盘批（愿望单最后一轮成功被丢 /
   女神塔失败弹窗与层页扫荡 / 迷梦挑战补点 / 普竞选择对手补点 / 推图结束弹窗补点）；
-  2026-12-27 活动奖励弹窗 / Windows 浮窗遮挡 / 结算页返回批
-  当前 **545** 条；新增用例后同步更新本行）。
+  2026-12-27 活动奖励弹窗 / Windows 浮窗遮挡 / 结算页返回批、
+  2027-01-01 DWM cloaked 幽灵窗口遮挡放行批
+  当前 **550** 条；新增用例后同步更新本行）。
 - **子进程一律走 `proc_util.run_hidden` / `popen_hidden`**：成品是 GUI 子系统（无控制台），
   裸调 `subprocess` 启动控制台子程序会给它新建一个黑框。`tests/test_20261114_hidden_console.py`
   用 AST 扫描全仓拦新增裸调用（`proc_util.py` 自身除外），不要绕过。

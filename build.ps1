@@ -4,7 +4,11 @@ param(
     [ValidateSet('build', 'check', 'clean')]
     [string]$Target = 'check',
     # 依赖按 Python 3.13 实盘 pin；多版本共存时可用 -Python 显式指定解释器
-    [string]$Python = 'python'
+    [string]$Python = 'python',
+    # dist exe 已用 Move-Item 移到 build/_stale（运行进程与磁盘文件脱钩，新包写入的是
+    # 全新文件）时，显式放行打包。2027-01-01 场景：定时任务还在跑，旧包已 rename，
+    # 等跑完再打包会让修复空窗一天。
+    [switch]$AllowRunning
 )
 
 $ErrorActionPreference = 'Stop'
@@ -145,12 +149,16 @@ function Invoke-BuildTarget {
     # 会按旧 PYZ 偏移去读新 exe，抛 zlib.error: incorrect header check；翻翻乐之后
     # 每个需要新 import 的任务都在 1~2 秒内失败。打包前必须确认 GUI 已关闭。
     $running = @(Get-Process -Name 'goldenhandmaidens' -ErrorAction SilentlyContinue)
-    if ($running.Count -gt 0) {
+    if ($running.Count -gt 0 -and -not $AllowRunning) {
         $pids = ($running | ForEach-Object { $_.Id }) -join ', '
         Write-Output "[build] 检测到 goldenhandmaidens.exe 正在运行（PID: $pids），拒绝打包。"
         Write-Output '[build] 运行中覆盖 exe 会让旧进程延迟导入读到新包，报 zlib incorrect header check；请先关闭 GUI。'
+        Write-Output '[build] 若 dist 里的 exe 已移走（Move-Item 到 build/_stale，与运行进程脱钩），可加 -AllowRunning 放行。'
         $script:ExitCode = 1
         return
+    }
+    if ($running.Count -gt 0 -and $AllowRunning) {
+        Write-Output '[build] -AllowRunning 已指定：假定 dist exe 已移走，运行进程与本次产物无关。'
     }
     # 成品统一在 dist/：桌面快捷方式也指向 dist/goldenhandmaidens.exe。
     # 2026-11-13 事故：旧版用 --distpath . 把成品写根目录，某次直接调 PyInstaller
