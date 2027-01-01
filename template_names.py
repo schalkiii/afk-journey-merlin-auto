@@ -84,6 +84,7 @@ TEMPLATE_CN = {
     'libao': '礼包',
     'lieshoujiaru': '加入悬赏',
     'lieshoujingguai': '搜寻精怪',
+    'lieshouzengjiajingguai': '增加精怪角标',
     'lieshouxunshang': '狩猎悬赏',
     'lieshouxunshangbiaoti': '狩猎悬赏标题',
     'lieshouxunshangdating': '狩猎悬赏招牌',

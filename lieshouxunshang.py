@@ -6,7 +6,10 @@
    传送进公会大厅，需再点大厅里的「狩猎悬赏」招牌进入面板——两种落地都兼容；
 2. 进面板时可能先弹「狩猎成功」结算/「获得奖励」：在「点击空白处关闭」提示中心连点
    （第一次领奖、第二次关闭），回到可交互的悬赏面板；
-3. 悬赏面板：循环点「搜寻精怪」直到按钮变灰（自己次数用尽），每次抽完关掉「发现悬赏目标」结算；
+3. 悬赏面板：循环抽光自己的次数——优先点底部「搜寻精怪」横条，横条变灰/消失后点
+   右上角橙色「!」角标（「增加精怪」独立入口，点它同样弹「发现悬赏目标」结算，
+   2027-01-01 用户实机确认）；每次点击后关掉「发现悬赏目标」结算，连续两轮无结算
+   即判定次数用尽；
 4. 循环在卡片网格里找「加入」按钮并点击，直到找不到（参加次数用尽或已无可参加的悬赏）；
 5. 退出到主界面。
 
@@ -45,6 +48,7 @@ tpl_card = get_template_path("lieshouxunshang.png")            # 公会玩法页
 tpl_hall = get_template_path("lieshouxunshangdating.png")      # 公会大厅内的「狩猎悬赏」招牌
 tpl_title = get_template_path("lieshouxunshangbiaoti.png")     # 悬赏面板标题
 tpl_search = get_template_path("lieshoujingguai.png")          # 「搜寻精怪」（绿底=还有次数）
+tpl_badge = get_template_path("lieshouzengjiajingguai.png")    # 「增加精怪」角标（横条右上「!」）
 tpl_join = get_template_path("lieshoujiaru.png")               # 卡片上的「加入」（不含次数数字）
 tpl_back = get_template_path("exit.png")                       # 返回箭头（通用模板）
 tpl_huodejiangli = get_template_path("huodejiangli.png")       # 「获得奖励」结算弹窗
@@ -54,7 +58,7 @@ JOIN_THRESHOLD = 0.85   # 「加入」模板只裁两个字，阈值取高一点
 SETTLE_DELAY = 2.0
 HALL_TIMEOUT = 20       # 传送进公会大厅后等镜头停稳、招牌出现的上限
 PANEL_TIMEOUT = 12      # 点招牌后进悬赏面板的加载等待上限
-MAX_SEARCHES = 15       # 悬赏令持有上限（实测每日恢复 1 点、上限 15），防呆
+MAX_SEARCHES = 20       # 悬赏令持有上限（2027-01-01 实测面板显示 ×7/18，旧上限 15 已过时），防呆
 MAX_JOINS = 3           # 每日可参加队友悬赏的次数（实测 3）
 MAX_POPUP_CLOSES = 4    # 一次抽取后可能连弹两层结算
 GRID_REGION = (-260, 63, 520, 540)   # 卡片网格相对面板标题中心的 (dx, dy, w, h)
@@ -93,8 +97,12 @@ def _enter_panel():
 
 
 def _wait_panel_ready():
-    """面板标题已出现后，等内容按钮就绪，避免后面 timeout=0 的检测在加载中直接判空。"""
-    deadline = time.time() + 6.0
+    """面板标题已出现后，等内容按钮就绪，避免后面 timeout=0 的检测在加载中直接判空。
+
+    2027-01-01 实机：按钮渲染慢时 6 秒内没出现就「按已进入处理」，随后的搜寻只等
+    2 秒便判 0 次（当日日志：搜寻 0 次、加入 0 次草草收场）。等待放宽到 12 秒。
+    """
+    deadline = time.time() + 12.0
     while time.time() < deadline:
         if _find(tpl_search) is not None or _find(tpl_join, JOIN_THRESHOLD) is not None:
             return True
@@ -177,24 +185,49 @@ def _panel_still_here():
 
 
 def _use_own_searches():
-    """抽光自己的「搜寻精怪」次数，返回抽取次数。"""
+    """抽光自己的「搜寻精怪」次数，返回抽取次数。
+
+    2027-01-01 实机改版（用户截图）：底部按钮变为宽横条——中央白字「搜寻精怪」、
+    下方「×N/M（倒计时后恢复 ×1）」次数行，横条右上角有橙色「!」角标。旧模板
+    （180×40 旧样式按钮）在新面板只匹配到 0.861，且当日按钮渲染慢，搜寻 0 次收场。
+    模板已按新样式重裁。「增加精怪」是横条右上角的独立入口（用户确认点它同样弹
+    「发现悬赏目标」结算），故循环统一为：优先点横条，横条变灰/消失后点角标；
+    抽中必弹「发现悬赏目标」结算，点击后连一点结算都没有 → 次数多半已用尽，
+    连续两轮如此就停（防按钮灰态匹配残留导致空转）。
+    """
     searched = 0
+    stale_rounds = 0
+    tpl_hint = get_template_path("dianjikongbaichuguanbi.png")
     while searched < MAX_SEARCHES:
         check_stop()
         _dismiss_blocking_popup()
-        # 首次进入面板时按钮可能还在渲染；给 2 秒轮询，按钮确实变灰才判定次数用尽
-        search_pos = _find(tpl_search, timeout=2)
-        if search_pos is None:
-            break   # 按钮变灰：自己的次数已用尽
-        click_position(search_pos, SETTLE_DELAY, twice=False)
+        # 首次进入面板时按钮可能还在渲染；给 5 秒轮询，按钮确实变灰才判定次数用尽
+        target = _find(tpl_search, timeout=5)
+        if target is None:
+            # 横条变灰或消失：试「增加精怪」角标（次数没抽完时的独立补充入口）
+            target = _find(tpl_badge, timeout=2)
+            if target is None:
+                break   # 两个入口都找不到：次数已用尽
+        click_position(target, SETTLE_DELAY, twice=False)
         if not _panel_still_here():
             log("【狩猎悬赏】搜寻后面板标题消失，疑似弹框遮挡，清弹框后补点")
             dismiss_popup_away_from()
-            click_position(search_pos, SETTLE_DELAY, twice=False)
+            click_position(target, SETTLE_DELAY, twice=False)
             if not _panel_still_here():
                 log("【狩猎悬赏】补点后仍未恢复面板，判定本次搜寻未生效")
                 _incomplete["flag"] = True
                 break
+        # 抽中必弹「发现悬赏目标」结算（2027-01-01 用户实机确认）。点击后连结算
+        # 弹窗都没出现：多半次数已用尽而按钮仍在渲染旧态，连续两轮就停，不再空转。
+        if (_find(tpl_hint, timeout=3.0) is None
+                and _find(tpl_huodejiangli, timeout=1.0) is None):
+            stale_rounds += 1
+            log(f"【狩猎悬赏】点击后没有出现任何结算弹窗（第 {stale_rounds} 次），疑似次数已用尽")
+            if stale_rounds >= 2:
+                log("【狩猎悬赏】连续点击无结算，判定次数已用尽，停止搜寻")
+                break
+            continue
+        stale_rounds = 0
         searched += 1
         log(f"【狩猎悬赏】第 {searched} 次搜寻精怪完成")
         if not _close_settlements():
